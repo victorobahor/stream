@@ -88,4 +88,4 @@ See `.env.example`:
 
 PPV `iframe` URLs sit on throwaway domains, so `Stream.embedUrl` is a stable handle, `https://ppv.st/embed/<uri_name>`. `/api/hls/open` looks up the row's current iframe in the catalog, so Chromium only opens URLs the catalog lists. A stream more than 30 minutes from kick-off answers 425 `STREAM_NOT_STARTED` without opening a browser.
 
-The player mints its playlist with WASM, so each session costs one Chromium open (cached 2 minutes per stream). Segments are MPEG-TS in the EXIF chunk of a WebP; the proxy strips the wrapper. Media hosts are allowlisted in `PPV_MEDIA_HOSTS` and `ALLOWED_CDN_SUFFIXES`. If PPV moves its CDN, playback fails until the allowlist is updated.
+The player mints its playlist with WASM, so each session costs one Chromium open (cached 2 minutes per stream). Segments are MPEG-TS wrapped in WebP (either in an EXIF chunk or appended inside a VP8L frame); the proxy strips the wrapper. Media hosts are allowlisted in `PPV_MEDIA_HOSTS` and `ALLOWED_CDN_SUFFIXES`. If PPV moves its CDN, playback fails until the allowlist is updated.

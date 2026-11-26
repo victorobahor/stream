@@ -41,6 +41,26 @@ describe('hlsNative helpers', () => {
     expect(unwrapWebpTs(noExif)).toBe(noExif);
   });
 
+  it('unwraps MPEG-TS appended inside a VP8L WebP segment', () => {
+    const ts = Buffer.alloc(188 * 3, 0x11);
+    ts[0] = 0x47;
+    ts[188] = 0x47;
+    ts[376] = 0x47;
+    const vp8lHeader = Buffer.from('2f00000010071011118888fe07', 'hex');
+    const payload = Buffer.concat([vp8lHeader, ts]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32LE(payload.length);
+    const webp = Buffer.concat([
+      Buffer.from('RIFF\0\0\0\0WEBP', 'latin1'),
+      Buffer.from('VP8L', 'latin1'),
+      size,
+      payload,
+    ]);
+    const unwrapped = unwrapWebpTs(webp);
+    expect(unwrapped[0]).toBe(0x47);
+    expect(unwrapped.equals(ts)).toBe(true);
+  });
+
   it('allows PPV media hosts by exact root, not substring', () => {
     expect(isAllowedMediaHost('bharat.indianservers.st')).toBe(true);
     expect(isAllowedMediaHost('indianservers.st.evil.com')).toBe(false);

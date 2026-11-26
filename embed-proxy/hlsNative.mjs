@@ -209,7 +209,7 @@ export function unwrapPngTs(buf) {
   return buf;
 }
 
-/** PPV segments are MPEG-TS in the EXIF chunk of a tiny WebP. */
+/** PPV/StreamFree segments are MPEG-TS in a WebP EXIF chunk or appended inside a tiny VP8L frame. */
 export function unwrapWebpTs(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 20) return buf;
   if (buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return buf;
@@ -217,6 +217,12 @@ export function unwrapWebpTs(buf) {
     const size = buf.readUInt32LE(at + 4);
     if (buf.toString('latin1', at, at + 4) === 'EXIF') return buf.subarray(at + 8, at + 8 + size);
     at += 8 + size + (size & 1); // RIFF chunks pad to even lengths
+  }
+  const scanEnd = Math.min(buf.length - 377, 512);
+  for (let i = 12; i <= scanEnd; i++) {
+    if (buf[i] === 0x47 && buf[i + 188] === 0x47 && buf[i + 376] === 0x47) {
+      return buf.subarray(i);
+    }
   }
   return buf;
 }

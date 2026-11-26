@@ -325,10 +325,14 @@ img { display: block; max-width: 100%; }
   gap: 8px;
 }
 .category-chip {
-  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 36px;
+  padding: 6px 16px;
   border-radius: 100px;
   font-size: 0.875rem;
   font-weight: 600;
+  line-height: 1.2;
   border: 1px solid transparent;
   color: var(--text2);
   background: transparent;
@@ -347,11 +351,12 @@ img { display: block; max-width: 100%; }
 }
 .sports-bar-tools {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
+  min-block-size: 40px;
 }
 .sports-bar {
   display: flex;
@@ -405,8 +410,12 @@ img { display: block; max-width: 100%; }
 }
 .sports-bar-tools > .chip-scroller { flex: 1; }
 .sport-chip {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 34px;
   padding: 6px 18px; border-radius: 100px;
   font-size: 0.82rem; font-weight: 600;
+  line-height: 1.2;
   border: 1px solid var(--border);
   color: var(--text2); background: var(--surface);
   transition: all var(--transition);
@@ -431,11 +440,16 @@ img { display: block; max-width: 100%; }
   width: 100%;
 }
 
+#home-view {
+  min-block-size: 100dvh;
+}
+
 .section-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+  min-block-size: 2rem;
   margin-bottom: 16px;
 }
 .section-title,
@@ -725,7 +739,7 @@ img { display: block; max-width: 100%; }
 
 /* ---------- Skeleton Loading ---------- */
 .skeleton-card {
-  height: 190px; border-radius: var(--radius);
+  height: 220px; border-radius: var(--radius);
   background: linear-gradient(90deg, var(--surface) 25%, rgba(255,255,255,0.07) 50%, var(--surface) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;

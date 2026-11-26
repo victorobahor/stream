@@ -45,6 +45,8 @@ const MIME = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.map': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
 };
 
 const GZIP_TYPES = new Set([
@@ -137,7 +139,9 @@ async function serveStatic(req, res, url) {
   const type = MIME[ext] || 'application/octet-stream';
   const body = await fs.readFile(filePath);
   const headers = {};
-  if (url.pathname.startsWith('/assets/') || isStaticAssetPath(url.pathname)) {
+  if (url.pathname.startsWith('/assets/')) {
+    headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+  } else if (isStaticAssetPath(url.pathname)) {
     headers['Cache-Control'] = 'public, max-age=86400';
   }
   await sendApp(req, res, 200, type, body, headers);

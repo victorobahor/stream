@@ -79,6 +79,7 @@ export function renderSourceButtons(sources: StreamSource[]): void {
   const bar = el('source-bar');
   if (!bar) return;
   if (!sources || sources.length <= 1) {
+    bar.replaceChildren();
     bar.classList.add('hidden');
     return;
   }
@@ -290,7 +291,7 @@ export function openPlayer(match: APIMatch): void {
     allowHlsSourceFailover = true;
     void loadAndDisplayStreams(match.sources[0]);
   } else {
-    el('source-bar')?.classList.add('hidden');
+    renderSourceButtons([]);
     el('no-streams')?.classList.remove('hidden');
   }
 
