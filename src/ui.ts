@@ -1,7 +1,7 @@
 import { state } from './state';
 import { el, stopAllIframes } from './helpers';
 import { renderSportChips, ALL_SPORTS } from './chips';
-import { filterSport, loadMatchesWithUI } from './filters';
+import { filterSport, loadMatchesWithUI, updateSectionTitle } from './filters';
 
 // ── View switching ──
 
@@ -15,8 +15,13 @@ export function showHome(): void {
   state.currentMatch = null;
   state.selectedStream = null;
   stopAllIframes();
+  document.querySelectorAll('.header-nav-link.active').forEach(l => {
+    l.classList.remove('active');
+    l.removeAttribute('aria-current');
+  });
+  setActiveCategory(state.currentCategory);
   window.scrollTo({ top: 0, behavior: 'smooth' });
-  document.title = 'StreamZone — Live Sports Streaming';
+  updateSectionTitle();
 }
 
 // ── Loading states ──
@@ -54,7 +59,7 @@ export function retryLoad(): void {
 // ── Navigation ──
 
 export function setActiveNav(linkEl: HTMLElement | null): void {
-  document.querySelectorAll('.nav-link.active, .category-chip.active').forEach(l => {
+  document.querySelectorAll('.nav-link.active, .header-nav-link.active, .category-chip.active').forEach(l => {
     l.classList.remove('active');
     l.removeAttribute('aria-current');
   });

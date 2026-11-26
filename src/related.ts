@@ -48,11 +48,9 @@ export function renderRelated(currentMatch: APIMatch): void {
         ? `${m.teams?.home?.name || ''} vs ${m.teams?.away?.name || ''}`
         : 'Match');
 
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'related-card';
-    card.setAttribute('role', 'button');
-    card.tabIndex = 0;
-    card.setAttribute('aria-label', `Watch ${title}`);
     card.dataset.matchId = m.id;
 
     const meta = document.createElement('div');

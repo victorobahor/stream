@@ -27,20 +27,23 @@ provider ads, popunders and trackers never load.
 | `GET /api/strmfree/stream/{stream_key}` | `GET /api/v1/sources/{stream_key}` | 30s |
 
 `/matches` returns `APIMatch[]`: `id` = `stream_key`, `date` = `match_timestamp × 1000`,
-`status: "inprogress"` when `live_sources` is non-empty (24/7 channels included),
+`status: "inprogress"` for live/24/7 channels (and `popular` when viewers ≥ 50 while live),
 teams from `team1`/`team2`, poster from `thumbnail_url`. Categories are mapped to the
 app's sport ids: `soccer → football`, `football → american-football`,
 `combat → fight`, `racing → motor-sports`. External (`is_external`) streams are dropped.
 
-`/stream/{key}` returns `Stream[]` from `live_sources` (`{ quality, url }` objects) once
-any are live, otherwise from `sources`, labelled by variant (`1080p`, `1080p · Source 2`). An unknown key is `[]`.
+`/stream/{key}` returns `Stream[]` from `sources` entries with `live: true` once
+any are live, otherwise from all listed `sources`, labelled by variant (`1080p`, `1080p · Source 2`). An unknown key is `[]`.
 
 ## Playback
 
 Each embed page (`https://strmfree.st/embed/{category}/{variant}`) carries its playlist
-recipe: `VARIANT`, `IS_LIVE`, a signed token `_0x[QUALITY]`, and `/get-stream-key/{key}`
-(origin vs CDN vs TikTok server). `resolveStrmfreePlaylist` reads these without executing
-the page and builds `…/live[-cdn|-tiktok]/{variant}/index.m3u8?_t=…&_e=…&_n=…`.
+recipe: `STREAM_KEY`, `QUALITY`, `SOURCE_SUFFIX`, `IS_LIVE`, a signed token `_0x[VARIANT]`
+(`_t`, `_ta`, `_e`, `_s`, `_sa`), and `/get-stream-key/{key}`
+(origin vs CDN vs `externalcdn`). `resolveStrmfreePlaylist` reads these without executing
+the page and builds `…/live[-cdn|-externalcdn]/{variant}/index.m3u8?_t=…&_ta=…&_e=…&_s=…&_sa=…`.
+WebP-wrapped TikTok segments (`*.tiktok.com`) are unwrapped to MPEG-TS on the server, with
+automatic failover to StreamFree's `#sf=` CDN fallback URL when present.
 Playlists and segments require a StreamFree `Referer`. No headless browser is used.
 `IS_LIVE = false` → `/api/hls/open` answers **425** `STREAM_NOT_STARTED`.
 

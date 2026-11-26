@@ -1,6 +1,6 @@
 import type { APIMatch } from './types';
 import { el, bindListDelegation, setHostImage } from './helpers';
-import { formatSportLabel, getSportEmoji, isMatchLive, isEPLMatch, getPosterUrl, formatDate } from './format';
+import { formatSportLabel, getSportEmoji, isMatchLive, isInLiveWindow, isEPLMatch, getPosterUrl, formatDate } from './format';
 import { getMatchById } from './api';
 
 // ── Icon templates ──
@@ -32,21 +32,24 @@ export function buildMatchCard(match: APIMatch): HTMLElement {
   const sportEmoji = getSportEmoji(match.category);
   const posterUrl = getPosterUrl(match);
   const srcCount = (match.sources || []).length;
-  const timestamp = match.date ? formatDate(match.date) : '';
+  const timestamp =
+    match.category === '24-7'
+      ? '24/7'
+      : match.date && !(match.status === 'inprogress' && !isInLiveWindow(match.date))
+        ? formatDate(match.date)
+        : live
+          ? '🔴 Live now'
+          : '';
 
-  const card = document.createElement('div');
+  const card = document.createElement('article');
   card.className = `match-card${posterUrl ? ' has-poster' : ''}`;
   card.dataset.id = match.id || '';
-  card.setAttribute('role', 'button');
-  card.tabIndex = 0;
   const homeName = match.teams?.home?.name;
   const awayName = match.teams?.away?.name;
-  card.setAttribute(
-    'aria-label',
+  const watchLabel =
     homeName && awayName
-      ? `Watch ${homeName} versus ${awayName}`
-      : `Watch ${match.title || 'match'}`,
-  );
+      ? `Watch ${homeName} vs ${awayName}`
+      : `Watch ${match.title || 'match'}`;
 
   if (posterUrl) {
     // An <img> rather than a CSS background so posters below the fold are
@@ -119,7 +122,7 @@ export function buildMatchCard(match: APIMatch): HTMLElement {
 
       if (teamData.badge) {
         const img = document.createElement('img');
-        img.alt = teamData.name || '';
+        img.alt = '';
         img.loading = 'lazy';
         img.decoding = 'async';
         placeholder.style.display = 'none';
@@ -163,20 +166,23 @@ export function buildMatchCard(match: APIMatch): HTMLElement {
   const footer = document.createElement('div');
   footer.className = 'card-footer';
 
-  const cardTime = document.createElement('span');
-  cardTime.className = 'card-time';
-  cardTime.appendChild(icon(CLOCK_ICON));
-  const timeText = document.createElement('span');
-  timeText.className = 'time-text';
-  timeText.textContent = timestamp;
-  cardTime.appendChild(timeText);
-  footer.appendChild(cardTime);
+  if (timestamp) {
+    const cardTime = document.createElement('span');
+    cardTime.className = 'card-time';
+    cardTime.appendChild(icon(CLOCK_ICON));
+    const timeText = document.createElement('span');
+    timeText.className = 'time-text';
+    timeText.textContent = timestamp;
+    cardTime.appendChild(timeText);
+    footer.appendChild(cardTime);
+  }
 
   const sourcesWrap = document.createElement('div');
   sourcesWrap.className = 'card-sources-wrap';
 
   const sourcesDiv = document.createElement('div');
   sourcesDiv.className = 'card-sources';
+  sourcesDiv.setAttribute('aria-hidden', 'true');
   sourcesDiv.title = `${srcCount} source${srcCount !== 1 ? 's' : ''}`;
   for (let i = 0; i < Math.min(srcCount, 5); i++) {
     const dot = document.createElement('span');
@@ -193,7 +199,9 @@ export function buildMatchCard(match: APIMatch): HTMLElement {
   footer.appendChild(sourcesWrap);
 
   const watchBtn = document.createElement('button');
+  watchBtn.type = 'button';
   watchBtn.className = 'watch-btn';
+  watchBtn.setAttribute('aria-label', watchLabel);
   watchBtn.appendChild(icon(PLAY_ICON));
   watchBtn.appendChild(document.createTextNode(' Watch'));
   footer.appendChild(watchBtn);

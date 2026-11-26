@@ -92,10 +92,7 @@ export function renderMultiviewSidebarList(matches: APIMatch[]): void {
 
     const card = document.createElement('div');
     card.className = 'sidebar-match-card';
-    card.setAttribute('role', 'button');
-    card.tabIndex = 0;
     card.draggable = true;
-    card.setAttribute('aria-label', `Select ${title}`);
     card.dataset.id = match.id;
 
     const meta = document.createElement('div');
@@ -123,8 +120,10 @@ export function renderMultiviewSidebarList(matches: APIMatch[]): void {
     streams.className = 'sidebar-match-streams';
 
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = 'mv-stream-mini-btn';
     btn.textContent = 'Load Stream';
+    btn.setAttribute('aria-label', `Load Stream: ${title}`);
     streams.appendChild(btn);
 
     card.append(meta, teams, streams);
@@ -147,6 +146,7 @@ export function renderMultiviewSidebarList(matches: APIMatch[]): void {
 
     container.addEventListener('keydown', e => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
+      if ((e.target as HTMLElement).closest('button, a')) return;
       const card = (e.target as HTMLElement).closest<HTMLElement>('.sidebar-match-card');
       if (!card) return;
       e.preventDefault();

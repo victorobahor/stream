@@ -39,6 +39,7 @@ const MINT_CACHE_TTL_MS = Math.max(0, Number(process.env.HLS_MINT_CACHE_TTL_MS |
 const FAIL_CACHE_TTL_MS = Math.max(0, Number(process.env.HLS_FAIL_CACHE_TTL_MS || 60_000));
 /** Exact suffix allowlist — never use host.includes('tiktok') (open-proxy). */
 const ALLOWED_CDN_SUFFIXES = [
+  '.tiktok.com',
   '.tiktokcdn-eu.com',
   '.tiktokcdn.com',
   '.ttlivecdn.com',
@@ -227,8 +228,28 @@ export function absolutizePlaylistUri(uri, baseUrl) {
   return new URL(trimmed, baseUrl).toString();
 }
 
+/** Split StreamFree's `#sf=<encoded-fallback>` segment suffix without losing query encoding. */
+function splitFallbackUri(uri, baseUrl) {
+  const trimmed = String(uri || '').trim();
+  const sfIdx = trimmed.indexOf('#sf=');
+  if (sfIdx <= 0) return { primary: absolutizePlaylistUri(trimmed, baseUrl), fallback: null };
+  const primary = absolutizePlaylistUri(trimmed.slice(0, sfIdx), baseUrl);
+  let fallback = null;
+  try {
+    const decoded = decodeURIComponent(trimmed.slice(sfIdx + 4));
+    const resolved = absolutizePlaylistUri(decoded, baseUrl);
+    if (/^https:\/\//i.test(resolved)) fallback = resolved;
+  } catch {
+    fallback = null;
+  }
+  return { primary, fallback };
+}
+
 export function rewriteM3uForProxy(text, baseUrl, proxyPrefix) {
-  const proxy = (uri, key = false) => `${proxyPrefix}?u=${encodeURIComponent(absolutizePlaylistUri(uri, baseUrl))}${key ? '&key=1' : ''}`;
+  const proxy = (uri, key = false) => {
+    const { primary, fallback } = splitFallbackUri(uri, baseUrl);
+    return `${proxyPrefix}?u=${encodeURIComponent(primary)}${fallback ? `&fb=${encodeURIComponent(fallback)}` : ''}${key ? '&key=1' : ''}`;
+  };
   return text.split('\n').map(line => {
     const trimmed = line.trim();
     if (!trimmed) return line;
@@ -1109,14 +1130,40 @@ export async function handleHlsMedia(sessionId, pathname, searchParams) {
       return { status: 400, type: 'text/plain; charset=utf-8', body: Buffer.from('Host not allowed') };
     }
 
+    // Optional StreamFree `#sf=` fallback segment URL, strictly validated against the same host allowlist.
+    let fallbackUrl = null;
+    const rawFb = searchParams.get('fb') || '';
+    if (rawFb) {
+      try {
+        const fbParsed = new URL(rawFb);
+        if (fbParsed.protocol === 'https:' && isAllowedMediaHost(fbParsed.hostname)) {
+          fallbackUrl = rawFb;
+        }
+      } catch {
+        fallbackUrl = null;
+      }
+    }
+
     // Use the raw target string for fetches — URL#href can re-encode query tokens.
     const mediaUrl = target;
     let buf;
     let ct = '';
+    const loadOrFallback = async () => {
+      try {
+        const data = await fetchMedia(session, mediaUrl);
+        return { buf: data.buf, ct: data.ct, usedFallback: false };
+      } catch (err) {
+        if (!fallbackUrl) throw err;
+        const fbData = await fetchMedia(session, fallbackUrl);
+        return { buf: fbData.buf, ct: fbData.ct, usedFallback: true };
+      }
+    };
+    let usedFallback = false;
     try {
-      const data = await fetchMedia(session, mediaUrl);
+      const data = await loadOrFallback();
       buf = data.buf;
       ct = data.ct;
+      usedFallback = data.usedFallback;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('redirect')) {
@@ -1150,6 +1197,14 @@ export async function handleHlsMedia(sessionId, pathname, searchParams) {
     // Upstream sometimes returns HTTP 200 with a tiny "Not found" body for
     // expired/cookie-gated high-bitrate segments. Never hand that to hls.js
     // as video/mp2t — it locks ABR onto the low/mono rung (bad audio).
+    if (!isLikelyMediaSegment(buf) && fallbackUrl && !usedFallback) {
+      try {
+        const fbData = await fetchMedia(session, fallbackUrl);
+        buf = unwrapWebpTs(unwrapPngTs(fbData.buf));
+      } catch {
+        // Fall through to 502 invalid segment below.
+      }
+    }
     if (!isLikelyMediaSegment(buf)) {
       return {
         status: 502,

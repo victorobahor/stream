@@ -130,8 +130,12 @@ export function sourceProbeKey(source: StreamSource): string {
 
 function normalizeTitleKey(title: string): string {
   return String(title || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[øØ]/g, 'o')
+    .replace(/[æÆ]/g, 'ae')
     .toLowerCase()
-    .replace(/\s+vs\.?\s+/g, ' vs ')
+    .replace(/\s+(?:vs\.?|at|@)\s+/g, ' vs ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
@@ -174,13 +178,13 @@ function teamNamesMatch(a: string, b: string): boolean {
   return ca === cb || ca.includes(cb) || cb.includes(ca);
 }
 
-/** Parse "Home vs Away" (or "Home - Away") from a match title. */
+/** Parse "Home vs Away", "Away at Home", or "Home - Away" from a match title. */
 export function parseTitleTeams(
   title: string,
 ): { home: string; away: string } | null {
   const raw = String(title || '').trim();
   if (!raw) return null;
-  const vs = raw.split(/\s+vs\.?\s+/i);
+  const vs = raw.split(/\s+(?:vs\.?|at|@)\s+/i);
   if (vs.length === 2 && vs[0].trim() && vs[1].trim()) {
     return { home: vs[0].trim(), away: vs[1].trim() };
   }
@@ -295,6 +299,9 @@ export function mergeMatchLists(
     const existing = byId.get(bareId) || byKey.get(key);
     if (existing) {
       attachPpvSource(existing, stub);
+      existing.popular = existing.popular || !!raw.popular;
+      if (!existing.status && raw.status) existing.status = raw.status;
+      if (!existing.poster && raw.poster) existing.poster = raw.poster;
       // Alias keys (e.g. Wolves → Wolverhampton) onto the survivor.
       byKey.set(key, existing);
       byId.set(bareId, existing);

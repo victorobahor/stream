@@ -102,11 +102,9 @@ export function filterMvModalMatches(query: string): void {
     const title =
       match.title || (match.teams ? `${match.teams.home?.name ?? ''} vs ${match.teams.away?.name ?? ''}` : 'Match');
 
-    const item = document.createElement('div');
+    const item = document.createElement('button');
+    item.type = 'button';
     item.className = 'mv-modal-match-item';
-    item.setAttribute('role', 'button');
-    item.tabIndex = 0;
-    item.setAttribute('aria-label', `Select ${title}`);
     item.dataset.matchId = match.id;
 
     const info = document.createElement('div');
@@ -212,6 +210,7 @@ export async function selectMvModalMatch(matchId: string): Promise<void> {
     const streamsFrag = document.createDocumentFragment();
     streams.forEach((stream, idx) => {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'mv-modal-stream-btn';
       btn.dataset.matchId = match.id;
       btn.dataset.source = workingSource.source;

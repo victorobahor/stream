@@ -13,11 +13,18 @@
  * resolves the m3u8 with plain HTTP (`resolveStrmfreePlaylist`) — no browser.
  */
 
-const STRMFREE_BASE = (process.env.STRMFREE_BASE_URL || 'https://strmfree.st/').replace(/\/?$/, '/');
+const CONFIGURED_BASE = process.env.STRMFREE_BASE_URL
+  ? process.env.STRMFREE_BASE_URL.replace(/\/?$/, '/')
+  : null;
+const STRMFREE_BASES = CONFIGURED_BASE
+  ? [CONFIGURED_BASE]
+  : ['https://strmfree.st/', 'https://streamfree.top/', 'https://strmfree.pk/'];
 const PREFIX = '/api/strmfree';
 // The API asks consumers not to poll on every page load.
 const LIST_TTL_MS = Math.max(15_000, Number(process.env.STRMFREE_CACHE_TTL_MS || 60_000));
 const SOURCES_TTL_MS = 30_000;
+const LIVE_WINDOW_MS = 3 * 3_600_000;
+const CHANNEL_STALE_MS = 24 * 3_600_000;
 const UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36';
 
@@ -29,16 +36,20 @@ const CATEGORY_MAP = {
   racing: 'motor-sports',
 };
 
-/** Hosts StreamFree serves embeds/playlists from (site + documented mirror). */
-export const STRMFREE_HOSTS = new Set(['strmfree.st', 'streamfree.top']);
+/** Hosts StreamFree serves embeds/playlists from (official mirror directory). */
+export const STRMFREE_HOSTS = new Set(['strmfree.st', 'streamfree.top', 'strmfree.pk']);
 
 const cache = new Map();
 
-async function cached(key, ttlMs, load) {
+function cached(key, ttlMs, load) {
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
-  const value = await load();
-  cache.set(key, { value, expires: Date.now() + ttlMs });
+  const value = Promise.resolve().then(load);
+  const entry = { value, expires: Date.now() + ttlMs };
+  cache.set(key, entry);
+  value.catch(() => {
+    if (cache.get(key) === entry) cache.delete(key);
+  });
   return value;
 }
 
@@ -47,17 +58,31 @@ function httpError(message, statusCode, code) {
 }
 
 async function upstreamJson(path) {
-  const res = await fetch(new URL(path, STRMFREE_BASE), {
-    headers: { Accept: 'application/json', 'User-Agent': UA },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (res.status === 404) throw httpError('StreamFree stream not found', 404);
-  if (!res.ok) throw httpError(`StreamFree HTTP ${res.status}`, res.status === 429 ? 429 : 502);
-  try {
-    return await res.json();
-  } catch {
-    throw httpError('StreamFree returned non-JSON', 502);
+  let lastError;
+  for (const base of STRMFREE_BASES) {
+    try {
+      const res = await fetch(new URL(path, base), {
+        headers: { Accept: 'application/json', 'User-Agent': UA },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (res.status === 404) throw httpError('StreamFree stream not found', 404);
+      if (!res.ok) {
+        lastError = httpError(`StreamFree HTTP ${res.status}`, res.status === 429 ? 429 : 502);
+        if (res.status === 429) throw lastError;
+        continue;
+      }
+      try {
+        return await res.json();
+      } catch {
+        lastError = httpError('StreamFree returned non-JSON', 502);
+        continue;
+      }
+    } catch (err) {
+      if (err?.statusCode === 404 || err?.statusCode === 429) throw err;
+      lastError = err;
+    }
   }
+  throw lastError || httpError('StreamFree unavailable', 502);
 }
 
 export function mapCategory(category) {
@@ -70,17 +95,28 @@ function team(t) {
 }
 
 /** Normalize one `/api/v1/streams` row into StreamZone's APIMatch. */
-export function normalizeStream(s) {
+export function normalizeStream(s, now = Date.now()) {
   const category = mapCategory(s.category);
-  const live = Array.isArray(s.live_sources) && s.live_sources.length > 0;
+  const date = Number(s.match_timestamp) > 0 ? Number(s.match_timestamp) * 1000 : 0;
   const home = team(s.team1);
   const away = team(s.team2);
+  // Legacy payloads sent `live_sources[]`; current `/api/v1/streams` sends `iframe` +
+  // `additional_sources: [{ quality, url, live }]` without a top-level live flag.
+  // Always-on channels (Sky Sports F1, RedZone, etc.) stay listed with no teams
+  // and a stale timestamp; active fixtures sit inside the 3h live window.
+  const hasLegacyLiveList = Array.isArray(s.live_sources);
+  const hasExplicitLive =
+    (hasLegacyLiveList && s.live_sources.length > 0) ||
+    (Array.isArray(s.additional_sources) && s.additional_sources.some(src => src?.live === true));
+  const isAlwaysOnChannel = !hasLegacyLiveList && !home && !away && date > 0 && now - date >= CHANNEL_STALE_MS;
+  const inLiveWindow = !hasLegacyLiveList && date > 0 && now >= date && now - date < LIVE_WINDOW_MS;
+  const live = hasExplicitLive || isAlwaysOnChannel;
   return {
     id: s.stream_key,
     title: s.name || 'Match',
     category,
-    date: Number(s.match_timestamp) > 0 ? Number(s.match_timestamp) * 1000 : 0,
-    popular: live && Number(s.viewers) >= 50,
+    date,
+    popular: (live || inLiveWindow) && Number(s.viewers) >= 50,
     status: live ? 'inprogress' : undefined,
     poster: s.thumbnail_url || undefined,
     ...(home && away ? { teams: { home, away } } : {}),
@@ -88,9 +124,9 @@ export function normalizeStream(s) {
   };
 }
 
-export function normalizeStreamList(payload) {
+export function normalizeStreamList(payload, now = Date.now()) {
   const rows = Array.isArray(payload?.streams) ? payload.streams : [];
-  return rows.filter(s => s?.stream_key && !s.is_external).map(normalizeStream);
+  return rows.filter(s => s?.stream_key && !s.is_external).map(s => normalizeStream(s, now));
 }
 
 /** Stream keys carry accented team names (`alavés-vs-barcelona`). */
@@ -98,7 +134,7 @@ const KEY_CHARS = String.raw`[\p{L}\p{N}_.-]+`;
 const STREAM_KEY = new RegExp(`^${KEY_CHARS}$`, 'u');
 const EMBED_PATH = new RegExp(`^/embed/${KEY_CHARS}/${KEY_CHARS}$`, 'u');
 
-/** Sources are `{ quality, url }` objects; older payloads were bare URLs. */
+/** Sources are `{ quality, url, live? }` objects; older payloads were bare URLs. */
 function sourceUrls(list) {
   return (Array.isArray(list) ? list : []).map(s => (typeof s === 'string' ? s : s?.url));
 }
@@ -115,7 +151,11 @@ function variantLabel(embedUrl) {
  * that every listed variant, so the player can explain the stream hasn't started.
  */
 export function normalizeSources(payload) {
-  const live = sourceUrls(payload?.live_sources);
+  const legacyLive = sourceUrls(payload?.live_sources);
+  const flaggedLive = Array.isArray(payload?.sources)
+    ? sourceUrls(payload.sources.filter(s => typeof s === 'object' && s?.live === true))
+    : [];
+  const live = legacyLive.length ? legacyLive : flaggedLive;
   const list = live.length ? live : sourceUrls(payload?.sources);
   return list
     .filter(u => isStrmfreeEmbedUrl(u))
@@ -140,26 +180,34 @@ export function isStrmfreeEmbedUrl(raw) {
 
 /**
  * Pull the playlist recipe out of an embed page without running it:
- * `VARIANT = '<key>' + QUALITY + SOURCE_SUFFIX`, the signed `_0x[QUALITY]`
- * token, `/get-stream-key/<key>`, and `IS_LIVE`.
+ * `VARIANT = STREAM_KEY + QUALITY + SOURCE_SUFFIX` (or legacy literal base),
+ * the signed `_0x[VARIANT]` (or legacy `_0x[QUALITY]`) token,
+ * `/get-stream-key/<key>`, and `IS_LIVE`.
  */
 export function parseEmbedPage(html) {
   const text = String(html || '');
   const str = name => text.match(new RegExp(`const ${name} = '([^']*)'`))?.[1];
   const quality = str('QUALITY');
   const suffix = str('SOURCE_SUFFIX') ?? '';
-  const base = text.match(new RegExp(`const VARIANT = '(${KEY_CHARS})' \\+ QUALITY \\+ SOURCE_SUFFIX`, 'u'))?.[1];
-  const streamKey = text.match(new RegExp(`/get-stream-key/(${KEY_CHARS})`, 'u'))?.[1];
+  const streamKeyVar = str('STREAM_KEY');
+  const literalBase = text.match(new RegExp(`const VARIANT = '(${KEY_CHARS})' \\+ QUALITY \\+ SOURCE_SUFFIX`, 'u'))?.[1];
+  const base =
+    literalBase ||
+    (streamKeyVar && /const VARIANT = STREAM_KEY \+ QUALITY \+ SOURCE_SUFFIX/.test(text) ? streamKeyVar : undefined);
+  const streamKey =
+    text.match(new RegExp(`/get-stream-key/(${KEY_CHARS})`, 'u'))?.[1] ||
+    streamKeyVar;
+  if (!quality || !base || !streamKey) return null;
+  const variant = `${base}${quality}${suffix}`;
   let token = null;
   try {
     const tokens = JSON.parse(text.match(/const _0x = (\{.*?\});/)?.[1] || 'null');
-    token = tokens?.[quality] || null;
+    token = tokens?.[variant] || tokens?.[quality] || null;
   } catch {
     token = null;
   }
-  if (!quality || !base || !streamKey) return null;
   return {
-    variant: `${base}${quality}${suffix}`,
+    variant,
     streamKey,
     token,
     isLive: /const IS_LIVE = true;/.test(text),
@@ -168,6 +216,7 @@ export function parseEmbedPage(html) {
 
 /** Same server choice as the embed's own `getStreamSource()`. */
 export function playlistPathFor(variant, serverName) {
+  if (serverName === 'externalcdn') return `/live-externalcdn/${variant}/index.m3u8`;
   if (serverName === 'tiktok') return `/live-tiktok/${variant}/index.m3u8`;
   if (serverName && serverName !== 'origin') return `/live-cdn/${variant}/index.m3u8`;
   return `/live/${variant}/index.m3u8`;
@@ -210,9 +259,12 @@ export async function resolveStrmfreePlaylist(embedUrlRaw, read = readText) {
 
   const playlist = new URL(playlistPathFor(recipe.variant, serverName), embed.origin);
   if (recipe.token) {
-    playlist.searchParams.set('_t', recipe.token._t);
-    playlist.searchParams.set('_e', String(recipe.token._e));
-    playlist.searchParams.set('_n', recipe.token._n);
+    if (recipe.token._t != null) playlist.searchParams.set('_t', String(recipe.token._t));
+    if (recipe.token._ta != null) playlist.searchParams.set('_ta', String(recipe.token._ta));
+    if (recipe.token._e != null) playlist.searchParams.set('_e', String(recipe.token._e));
+    if (recipe.token._s != null) playlist.searchParams.set('_s', String(recipe.token._s));
+    if (recipe.token._sa != null) playlist.searchParams.set('_sa', String(recipe.token._sa));
+    if (recipe.token._n != null) playlist.searchParams.set('_n', String(recipe.token._n));
   }
   return { playlistUrl: playlist.href, referer: embed.href };
 }

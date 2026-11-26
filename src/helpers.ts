@@ -196,7 +196,10 @@ export function bindListDelegation(
 
   container.addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    const item = (e.target as HTMLElement).closest<HTMLElement>(selector);
+    const target = e.target as HTMLElement;
+    // Native buttons/links already synthesize click on Enter/Space.
+    if (target.closest('button, a')) return;
+    const item = target.closest<HTMLElement>(selector);
     if (!item) return;
     e.preventDefault(); // Space would otherwise scroll the page
     onActivate(item);
@@ -214,6 +217,7 @@ const NATIVE_EMBED_HOSTS: Record<string, (u: URL) => boolean> = {
   // StreamFree (primary catalog since Streamed closed).
   'strmfree.st': u => u.pathname.startsWith('/embed/'),
   'streamfree.top': u => u.pathname.startsWith('/embed/'),
+  'strmfree.pk': u => u.pathname.startsWith('/embed/'),
   // PPV stream handles; the server looks up the current iframe.
   'ppv.st': u => u.pathname.startsWith('/embed/'),
 };

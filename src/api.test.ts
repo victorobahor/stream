@@ -235,6 +235,42 @@ describe('mergeMatchLists', () => {
     expect(merged[0].sources.filter(s => s.source === 'ppv')).toHaveLength(2);
   });
 
+  it('should dedupe "Away at Home" PPV titles onto "Home vs Away" StreamFree cards and merge popular/status', () => {
+    const strmfree: APIMatch[] = [
+      {
+        id: 'chicago-bears-vs-detroit-lions',
+        title: 'Chicago Bears vs Detroit Lions',
+        category: 'american-football',
+        date: now,
+        popular: false,
+        sources: [{ source: 'strmfree', id: 'chicago-bears-vs-detroit-lions', category: 'american-football' }],
+        teams: {
+          home: { name: 'Chicago Bears', badge: '' },
+          away: { name: 'Detroit Lions', badge: '' },
+        },
+      },
+    ];
+    const ppv: APIMatch[] = [
+      {
+        id: '32685',
+        title: 'Chicago Bears at Detroit Lions',
+        category: 'american-football',
+        date: now,
+        popular: true,
+        status: 'inprogress',
+        poster: 'https://static.ppvservices.st/bears.jpg',
+        sources: [{ source: 'ppv', id: '32685', category: 'american-football' }],
+      },
+    ];
+    const merged = mergeMatchLists(strmfree, ppv);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].id).toBe('chicago-bears-vs-detroit-lions');
+    expect(merged[0].sources.map(s => s.source)).toEqual(['strmfree', 'ppv']);
+    expect(merged[0].popular).toBe(true);
+    expect(merged[0].status).toBe('inprogress');
+    expect(merged[0].poster).toBe('https://static.ppvservices.st/bears.jpg');
+  });
+
   it('should merge PPV rows that reuse a Streamed match id', () => {
     const streamed: APIMatch[] = [
       {

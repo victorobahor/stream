@@ -98,8 +98,65 @@ describe('StreamFree playlist resolution', () => {
 
   it('follows the embed player server choice', () => {
     expect(playlistPathFor('v', 'origin')).toBe('/live/v/index.m3u8');
+    expect(playlistPathFor('v', 'externalcdn')).toBe('/live-externalcdn/v/index.m3u8');
     expect(playlistPathFor('v', 'tiktok')).toBe('/live-tiktok/v/index.m3u8');
     expect(playlistPathFor('v', 'edge-2')).toBe('/live-cdn/v/index.m3u8');
+  });
+
+  it('parses and resolves the current STREAM_KEY + _0x[VARIANT] + externalcdn embed format', async () => {
+    const currentEmbed = `
+      const STREAM_NAME = 'AFC Bournemouth vs Celta Vigo';
+      const STREAM_KEY = 'afc-bournemouth-vs-celta-vigo';
+      const SOURCE_SUFFIX = '';
+      const QUALITY = '1080p';
+      const VARIANT = STREAM_KEY + QUALITY + SOURCE_SUFFIX;
+      const IS_LIVE = true;
+      const _0x = {"afc-bournemouth-vs-celta-vigo1080p": {"_e": 1795745569, "_s": "sigS", "_sa": "sigSa", "_t": "tokT", "_ta": "tokTa"}};
+      const data = await window.sfFetch('/get-stream-key/afc-bournemouth-vs-celta-vigo').then(r => r.json());`;
+    expect(parseEmbedPage(currentEmbed)).toEqual({
+      variant: 'afc-bournemouth-vs-celta-vigo1080p',
+      streamKey: 'afc-bournemouth-vs-celta-vigo',
+      isLive: true,
+      token: { _e: 1795745569, _s: 'sigS', _sa: 'sigSa', _t: 'tokT', _ta: 'tokTa' },
+    });
+    const read = vi.fn()
+      .mockResolvedValueOnce({ status: 200, body: currentEmbed })
+      .mockResolvedValueOnce({ status: 200, body: JSON.stringify({ server_name: 'externalcdn', is_external: false }) });
+    const out = await resolveStrmfreePlaylist('https://strmfree.st/embed/soccer/afc-bournemouth-vs-celta-vigo1080p', read);
+    expect(out).toEqual({
+      playlistUrl: 'https://strmfree.st/live-externalcdn/afc-bournemouth-vs-celta-vigo1080p/index.m3u8?_t=tokT&_ta=tokTa&_e=1795745569&_s=sigS&_sa=sigSa',
+      referer: 'https://strmfree.st/embed/soccer/afc-bournemouth-vs-celta-vigo1080p',
+    });
+  });
+
+  it('normalizes the current /api/v1/streams and per-source live flag', () => {
+    const now = 1_795_716_700_000;
+    const liveMatch = normalizeStream({
+      name: 'AC Milan vs Olympiacos', category: 'soccer', stream_key: 'ac-milan-vs-olympiacos',
+      match_timestamp: Math.floor((now - 30 * 60_000) / 1000), viewers: 550,
+      iframe: 'https://strmfree.st/embed/soccer/ac-milan-vs-olympiacos1080p', additional_sources: [],
+      team1: { name: 'AC Milan', logo: '' }, team2: { name: 'Olympiacos', logo: '' },
+    }, now);
+    expect(liveMatch.popular).toBe(true);
+    expect(liveMatch.status).toBeUndefined();
+
+    const channel = normalizeStream({
+      name: 'Sky Sports F1', category: 'racing', stream_key: 'skyf1',
+      match_timestamp: Math.floor((now - 10 * 86_400_000) / 1000), viewers: 60,
+      iframe: 'https://strmfree.st/embed/racing/skyf11080p', additional_sources: [],
+    }, now);
+    expect(channel.status).toBe('inprogress');
+    expect(channel.popular).toBe(true);
+
+    const sources = normalizeSources({
+      stream_key: 'ac-milan-vs-olympiacos',
+      sources: [
+        { quality: 'FHD', url: 'https://strmfree.st/embed/soccer/ac-milan-vs-olympiacos1080p', live: false },
+        { quality: 'FHD', url: 'https://strmfree.st/embed/soccer/ac-milan-vs-olympiacos1080p2', live: true },
+      ],
+    });
+    expect(sources).toHaveLength(1);
+    expect(sources[0]).toMatchObject({ language: '1080p · Source 2', hd: true });
   });
 
   it('builds the signed playlist URL and the Referer upstream requires', async () => {
@@ -130,6 +187,7 @@ describe('StreamFree playlist resolution', () => {
 
   it('lets the media proxy reach StreamFree hosts and CDN shards only', () => {
     expect(isAllowedMediaHost('strmfree.st')).toBe(true);
+    expect(isAllowedMediaHost('strmfree.pk')).toBe(true);
     expect(isAllowedMediaHost('cdn1.strmfree.st')).toBe(true);
     expect(isAllowedMediaHost('strmfree.st.evil.example')).toBe(false);
     expect(isAllowedMediaHost('evilstrmfree.st')).toBe(false);

@@ -40,7 +40,9 @@ export function renderStreamTabs(streams: Stream[], source: string): void {
   const fragment = document.createDocumentFragment();
   streams.forEach((stream, i) => {
     const tab = document.createElement('button');
+    tab.type = 'button';
     tab.className = 'stream-tab';
+    tab.setAttribute('aria-pressed', 'false');
 
     const sourceSpan = document.createElement('span');
     sourceSpan.className = 'tab-source';
@@ -143,12 +145,13 @@ async function loadAndDisplayStreams(src: { source: string; id: string; category
     if (streams.length === 0) {
       invalidateStreamsCache(src.source, src.id, src.category);
       if (tryNextSource()) return;
+      const reason = notStartedMessage(match) ?? finishedMessage(match) ?? undefined;
       if (noStreams) {
         noStreams.classList.remove('hidden');
         const p = noStreams.querySelector('p');
-        if (p) p.textContent = 'No working streams found for any source of this match.';
+        if (p) p.textContent = reason || 'No working streams found for any source of this match.';
       }
-      showPlaybackError();
+      showPlaybackError(reason);
       return;
     }
     availableStreams = streams;
@@ -190,7 +193,9 @@ export function selectStream(stream: Stream, tabEl?: HTMLButtonElement): void {
   state.selectedStream = stream;
   if (tabEl) {
     activeStreamTab?.classList.remove('active');
+    activeStreamTab?.setAttribute('aria-pressed', 'false');
     tabEl.classList.add('active');
+    tabEl.setAttribute('aria-pressed', 'true');
     activeStreamTab = tabEl;
   }
   stopNativeHls(MAIN_PLAYER_KEY);
@@ -322,7 +327,7 @@ export function renderPlayerInfo(match: APIMatch): void {
       badge.className = 'player-badge';
       if (team?.badge) {
         const img = document.createElement('img');
-        img.alt = team.name || '';
+        img.alt = '';
         img.loading = 'lazy';
         img.decoding = 'async';
         setHostImage(img, team.badge, () => img.remove());

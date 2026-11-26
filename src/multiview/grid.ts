@@ -43,16 +43,16 @@ const EMPTY_SLOT_TEMPLATE = template(`
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       Empty Slot
     </div>
-    <button class="mv-slot-add-btn" data-slot-action="add">Add Stream</button>
+    <button type="button" class="mv-slot-add-btn" data-slot-action="add">Add Stream</button>
   `);
 
 const SLOT_HEADER_TEMPLATE = template(
   '<div class="mv-slot-header"><div class="mv-slot-title"></div><div class="mv-slot-controls">' +
     '<select class="mv-source-select" data-slot-action="change-source" aria-label="Select stream source"></select>' +
     '<select class="mv-source-select" data-slot-action="change-stream" aria-label="Select stream quality"></select>' +
-    '<button class="mv-control-btn" aria-label="Toggle slot audio" data-slot-action="audio" title="Unmute this slot"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>' +
-    '<button class="mv-control-btn" aria-label="Fullscreen stream" data-slot-action="fullscreen" title="Fullscreen"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>' +
-    '<button class="mv-control-btn close-btn" aria-label="Close stream" data-slot-action="clear" title="Close Stream"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
+    '<button type="button" class="mv-control-btn" aria-label="Toggle slot audio" aria-pressed="false" data-slot-action="audio" title="Unmute this slot"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>' +
+    '<button type="button" class="mv-control-btn" aria-label="Fullscreen stream" data-slot-action="fullscreen" title="Fullscreen"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>' +
+    '<button type="button" class="mv-control-btn close-btn" aria-label="Close stream" data-slot-action="clear" title="Close Stream"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
     '</div></div>'
 );
 
@@ -114,6 +114,10 @@ function attachSlotEvents(slotEl: HTMLDivElement, i: number): void {
           const enable = video.muted;
           document.querySelectorAll<HTMLVideoElement>('.mv-video').forEach(v => {
             v.muted = true;
+          });
+          document.querySelectorAll<HTMLButtonElement>('[data-slot-action="audio"]').forEach(btn => {
+            btn.title = 'Unmute this slot';
+            btn.setAttribute('aria-pressed', 'false');
           });
           video.muted = !enable;
           control.title = video.muted ? 'Unmute this slot' : 'Mute this slot';
@@ -281,6 +285,7 @@ function updateSlotElement(slotEl: HTMLDivElement, i: number): void {
     const message = document.createElement('span');
     message.textContent = slot.playbackError;
     const retry = document.createElement('button');
+    retry.type = 'button';
     retry.className = 'mv-slot-add-btn';
     retry.textContent = 'Retry stream';
     retry.dataset.slotAction = 'retry';

@@ -2,15 +2,14 @@ import type { APIMatch, MultiviewLayout, SavedMultiviewState, SavedSlotData, Mul
 import { state } from '../state';
 import { el, log } from '../helpers';
 import { showToast } from '../format';
-import { loadStreams, getMatchById, fetchJSON, pickPreferredStream, invalidateStreamsCache, mergeMatchLists, PPV_API } from '../api';
+import { loadStreams, getMatchById, fetchJSON, pickPreferredStream, invalidateStreamsCache, mergeMatchLists, PPV_API, STRMFREE_API } from '../api';
 import { renderMultiviewGrid, renderMultiviewSlot, getNumSlotsForLayout } from './grid';
 import { MULTIVIEW_STORAGE_KEY } from './storageKey';
 
 /**
  * Home/live loads only the active category, so a saved multiview match may be
  * absent from `state.allMatches` after refresh even though it still exists.
- * Look missing ids up once in the full PPV catalog (a superset of every
- * category list).
+ * Look missing ids up once across both provider catalogs.
  */
 async function lookupMatchesByIds(ids: string[]): Promise<Map<string, APIMatch>> {
   const found = new Map<string, APIMatch>();
@@ -25,9 +24,13 @@ async function lookupMatchesByIds(ids: string[]): Promise<Map<string, APIMatch>>
   if (want.size === 0) return found;
 
   try {
-    const data = await fetchJSON<APIMatch[]>(`${PPV_API}/matches`);
-    // The BFF returns bare ids; the app keys PPV cards as `ppv:<id>`.
-    for (const match of mergeMatchLists([], Array.isArray(data) ? data : [])) {
+    const [sfResult, ppvResult] = await Promise.allSettled([
+      fetchJSON<APIMatch[]>(`${STRMFREE_API}/matches`),
+      fetchJSON<APIMatch[]>(`${PPV_API}/matches`),
+    ]);
+    const primary = sfResult.status === 'fulfilled' && Array.isArray(sfResult.value) ? sfResult.value : [];
+    const ppv = ppvResult.status === 'fulfilled' && Array.isArray(ppvResult.value) ? ppvResult.value : [];
+    for (const match of mergeMatchLists(primary, ppv)) {
       if (want.has(match.id)) {
         found.set(match.id, match);
         want.delete(match.id);

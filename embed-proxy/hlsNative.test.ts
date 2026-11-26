@@ -47,17 +47,31 @@ describe('hlsNative helpers', () => {
     expect(isAllowedMediaHost('notindianservers.st')).toBe(false);
   });
 
-  it('rewrites m3u media lines through the proxy prefix', () => {
+  it('rewrites m3u media lines through the proxy prefix and preserves #sf fallbacks', () => {
     const src = [
       '#EXTM3U',
       '#EXT-X-STREAM-INF:BANDWIDTH=1',
       'high/mono.m3u8',
       'https://cdn.example/seg.ts?sig=a%2Bb',
+      'https://lf0-ad-ba-private-sg.tiktok.com/seg1?sig=x%3D#sf=%2Flive%2Fv%2F1.js?_s=abc',
+      'https://lf0-ad-ba-private-sg.tiktok.com/seg2?sig=y%3D#sf=https%3A%2F%2Fcdn1.strmfree.st%2Flive%2Fv%2F2.js?_s=abc',
     ].join('\n');
-    const out = rewriteM3uForProxy(src, 'https://lb1.strmd.st/secure/x/1/playlist.m3u8', '/api/hls/abc/p');
-    expect(out).toContain('/api/hls/abc/p?u=' + encodeURIComponent('https://lb1.strmd.st/secure/x/1/high/mono.m3u8'));
+    const out = rewriteM3uForProxy(src, 'https://strmfree.st/live-externalcdn/v/index.m3u8', '/api/hls/abc/p');
+    expect(out).toContain('/api/hls/abc/p?u=' + encodeURIComponent('https://strmfree.st/live-externalcdn/v/high/mono.m3u8'));
     // Absolute URIs keep their original encoding (no URL()-reserialize).
     expect(out).toContain('/api/hls/abc/p?u=' + encodeURIComponent('https://cdn.example/seg.ts?sig=a%2Bb'));
+    expect(out).toContain(
+      '/api/hls/abc/p?u=' +
+      encodeURIComponent('https://lf0-ad-ba-private-sg.tiktok.com/seg1?sig=x%3D') +
+      '&fb=' +
+      encodeURIComponent('https://strmfree.st/live/v/1.js?_s=abc'),
+    );
+    expect(out).toContain(
+      '/api/hls/abc/p?u=' +
+      encodeURIComponent('https://lf0-ad-ba-private-sg.tiktok.com/seg2?sig=y%3D') +
+      '&fb=' +
+      encodeURIComponent('https://cdn1.strmfree.st/live/v/2.js?_s=abc'),
+    );
     expect(out.split('\n')[0]).toBe('#EXTM3U');
   });
 
@@ -103,6 +117,7 @@ describe('hlsNative helpers', () => {
   it('allows only suffix-matched CDN / strmd hosts', () => {
     expect(isAllowedMediaHost('lb1.strmd.st')).toBe(true);
     expect(isAllowedMediaHost('p16-common-sign.tiktokcdn-eu.com')).toBe(true);
+    expect(isAllowedMediaHost('lf0-ad-ba-private-sg.tiktok.com')).toBe(true);
     expect(isAllowedMediaHost('evil-tiktok.com')).toBe(false);
     expect(isAllowedMediaHost('nottiktok.com')).toBe(false);
     expect(isAllowedMediaHost('127.0.0.1')).toBe(false);

@@ -36,6 +36,11 @@ describe('ppv normalize', () => {
     });
   });
 
+  it('drops known-dead poster hosts so broken thumbnails do not spam console errors', () => {
+    const dead = normalizeStream({ ...row, poster: 'https://thumbs.poocloud.in/southpark/preview.jpg' }, NOW);
+    expect(dead.poster).toBeUndefined();
+  });
+
   it('keeps upcoming rows off Live and 24/7 rows on it', () => {
     const upcoming = normalizeStream({ ...row, starts_at: NOW / 1000 + 60, ends_at: NOW / 1000 + 120 }, NOW);
     expect(upcoming.status).toBeUndefined();

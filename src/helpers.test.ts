@@ -93,6 +93,7 @@ function fakeIframe() {
 describe('isAllowedEmbedHost', () => {
   it('should accept provider embeds the native proxy can resolve', () => {
     expect(isAllowedEmbedHost('https://strmfree.st/embed/racing/skyf11080p')).toBe(true);
+    expect(isAllowedEmbedHost('https://strmfree.pk/embed/soccer/match1080p')).toBe(true);
     expect(isAllowedEmbedHost('https://ppv.st/embed/cfb/2026-10-31/nd-navy')).toBe(true);
   });
 

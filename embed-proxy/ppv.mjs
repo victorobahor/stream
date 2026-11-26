@@ -87,6 +87,20 @@ function isLiveRow(s, now) {
   return now >= Number(s.starts_at) * 1000 && now < Number(s.ends_at) * 1000;
 }
 
+/** Poster hosts known to fail DNS resolution (avoid console noise on every render). */
+const DEAD_POSTER_HOSTS = new Set(['thumbs.poocloud.in']);
+
+function validPoster(url) {
+  if (!url) return undefined;
+  try {
+    const u = new URL(String(url));
+    if (u.protocol !== 'https:' || DEAD_POSTER_HOSTS.has(u.hostname.toLowerCase())) return undefined;
+    return u.href;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Normalize one catalog row into StreamZone's APIMatch. */
 export function normalizeStream(s, now = Date.now()) {
   // Channels also sit in sport categories (NFL Network); keep them on one chip.
@@ -100,7 +114,7 @@ export function normalizeStream(s, now = Date.now()) {
     date: s.always_live ? 0 : Number(s.starts_at) * 1000 || 0,
     popular: live && Number(s.viewers) >= 50,
     status: live ? 'inprogress' : undefined,
-    poster: s.poster || undefined,
+    poster: validPoster(s.poster),
     sources: [{ source: 'ppv', id, category }],
   };
 }

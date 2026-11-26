@@ -59,6 +59,7 @@ export function renderSportChips(container: HTMLElement | null, opts: SportChipO
   const fragment = document.createDocumentFragment();
 
   const allChip = document.createElement('button');
+  allChip.type = 'button';
   allChip.className = opts.chipClass;
   allChip.dataset.sportId = ALL_SPORTS;
   allChip.textContent = opts.allLabel;
@@ -72,6 +73,7 @@ export function renderSportChips(container: HTMLElement | null, opts: SportChipO
     seen.add(id);
 
     const chip = document.createElement('button');
+    chip.type = 'button';
     chip.className = opts.chipClass;
     chip.dataset.sportId = id;
     chip.textContent = opts.withEmoji ? `${getSportEmoji(id)} ${capitalize(name)}` : capitalize(name);
