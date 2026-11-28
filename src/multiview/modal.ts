@@ -9,7 +9,7 @@ import {
   sortMatchesForDisplay,
   log,
 } from '../helpers';
-import { formatSportLabel, getSportEmoji } from '../format';
+import { formatSportLabel, getSportEmoji, notStartedMessage, finishedMessage } from '../format';
 import { renderSportChips, ALL_SPORTS } from '../chips';
 import { loadStreams, getMatchById } from '../api';
 import { loadMultiviewSlotStream } from './slots';
@@ -77,7 +77,10 @@ export function filterMvModalMatches(query: string): void {
   if (!container) return;
 
   let matches = filterMatchesWithSources(state.allMatches);
-  matches = filterMatchesByCategory(matches, state.currentCategory);
+  matches = filterMatchesByCategory(
+    matches,
+    state.mvModalSportFilter === '24-7' ? 'all' : state.currentCategory,
+  );
 
   if (state.mvModalSearchQuery) {
     matches = filterMatchesBySearch(matches, state.mvModalSearchQuery);
@@ -180,7 +183,7 @@ export async function selectMvModalMatch(matchId: string): Promise<void> {
 
     for (const src of match.sources) {
       try {
-        streams = await loadStreams(src.source, src.id, src.category);
+        streams = (await loadStreams(src.source, src.id, src.category)).filter(s => !!s?.embedUrl);
         if (requestId !== streamsRequestId) return;
         if (streams.length > 0) {
           workingSource = src;
@@ -202,7 +205,10 @@ export async function selectMvModalMatch(matchId: string): Promise<void> {
           true,
         );
       } else {
-        setStreamsMessage(listContainer, 'No working streams found.');
+        setStreamsMessage(
+          listContainer,
+          notStartedMessage(match) ?? finishedMessage(match) ?? 'No live broadcast is available from the provider yet.',
+        );
       }
       return;
     }

@@ -26,8 +26,9 @@ provider ads, popunders and trackers never load.
 | `GET /api/strmfree/matches` | `GET /api/v1/streams` | 60s |
 | `GET /api/strmfree/stream/{stream_key}` | `GET /api/v1/sources/{stream_key}` | 30s |
 
-`/matches` returns `APIMatch[]`: `id` = `stream_key`, `date` = `match_timestamp × 1000`,
-`status: "inprogress"` for live/24/7 channels (and `popular` when viewers ≥ 50 while live),
+`/matches` returns `APIMatch[]`: `id` = `stream_key`, `date` = `match_timestamp × 1000`, `league` from `league`,
+`status: "inprogress"` once confirmed live (`status: "offline"` when an in-window row or 24/7 channel returns
+no live variants on `/api/v1/sources/{key}`), `popular` when viewers ≥ 50 while live,
 teams from `team1`/`team2`, poster from `thumbnail_url`. Categories are mapped to the
 app's sport ids: `soccer → football`, `football → american-football`,
 `combat → fight`, `racing → motor-sports`. External (`is_external`) streams are dropped.

@@ -1,7 +1,7 @@
 import type { APIMatch, MultiviewLayout, SavedMultiviewState, SavedSlotData, MultiviewSlot } from '../types';
 import { state } from '../state';
 import { el, log } from '../helpers';
-import { showToast } from '../format';
+import { showToast, notStartedMessage, finishedMessage } from '../format';
 import { loadStreams, getMatchById, fetchJSON, pickPreferredStream, invalidateStreamsCache, mergeMatchLists, PPV_API, STRMFREE_API } from '../api';
 import { renderMultiviewGrid, renderMultiviewSlot, getNumSlotsForLayout } from './grid';
 import { MULTIVIEW_STORAGE_KEY } from './storageKey';
@@ -162,12 +162,12 @@ export async function loadMultiviewSlotStream(
 
   const isStale = () => slotRequestIds.get(slotIndex) !== requestId;
 
-  const clearSlotQuietly = (reason: string): void => {
+  const clearSlotQuietly = (reason: string, userMessage?: string): void => {
     // A temporary provider outage must not erase the viewer's selected match.
     state.multiviewSlots[slotIndex] = {
       match, sourceName: activeSource, streamIndex: 0, streams: [], loading: false,
       failedEmbeds: opts.failedEmbeds || [],
-      playbackError: 'No ad-free stream is available. Try again shortly.',
+      playbackError: userMessage || notStartedMessage(match) || finishedMessage(match) || 'No live broadcast is available yet. Try again shortly.',
     };
     renderMultiviewSlot(slotIndex);
     saveMultiviewState();
@@ -227,6 +227,7 @@ export async function loadMultiviewSlotStream(
       `Pruned failed multiview slot for ${match.title || match.id}: ${
         err instanceof Error ? err.message : String(err)
       }`,
+      'Could not reach the stream provider. Try again shortly.',
     );
     if (!silent) {
       showToast(`Error loading stream: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -256,7 +257,7 @@ export function failMultiviewSlot(i: number, slot: MultiviewSlot, reason?: strin
     void loadMultiviewSlotStream(i, slot.match, source.source, 0, { failedEmbeds: [...failed] });
     return;
   }
-  slot.playbackError = reason || 'No ad-free stream is available. Try again shortly.';
+  slot.playbackError = reason || 'Stream unavailable right now. Try again shortly.';
   renderMultiviewSlot(i);
 }
 
@@ -411,7 +412,9 @@ export async function loadMultiviewState(): Promise<void> {
     if (data.layout) {
       state.multiviewLayout = data.layout;
       document.querySelectorAll('.layout-btn').forEach(btn => {
-        btn.classList.toggle('active', (btn as HTMLElement).dataset.layout === data.layout);
+        const isActive = (btn as HTMLElement).dataset.layout === data.layout;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
       });
     }
     // Build the slot elements up front so the restores below can paint into

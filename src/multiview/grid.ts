@@ -126,7 +126,8 @@ function attachSlotEvents(slotEl: HTMLDivElement, i: number): void {
         }
         case 'retry': {
           const slot = state.multiviewSlots[i];
-          if (slot) void loadMultiviewSlotStream(i, slot.match, slot.match.sources[0].source, 0);
+          const src = slot?.match?.sources?.[0]?.source;
+          if (slot && src) void loadMultiviewSlotStream(i, slot.match, src, 0);
           return;
         }
         case 'clear':

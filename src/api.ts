@@ -254,12 +254,14 @@ function bareMatchId(id: string): string {
   return String(id || '').replace(/^ppv:/, '');
 }
 
-function attachPpvSource(existing: APIMatch, stub: StreamSource): void {
+function attachPpvSource(existing: APIMatch, stub: StreamSource, preferPpv = false): void {
   const has = (existing.sources || []).some(
     s => isPpvSource(s) && s.id === stub.id,
   );
   if (!has) {
-    existing.sources = rankSources([...(existing.sources || []), stub]);
+    existing.sources = preferPpv
+      ? [stub, ...(existing.sources || [])]
+      : rankSources([...(existing.sources || []), stub]);
   }
 }
 
@@ -298,10 +300,12 @@ export function mergeMatchLists(
     const key = matchDedupeKey(raw);
     const existing = byId.get(bareId) || byKey.get(key);
     if (existing) {
-      attachPpvSource(existing, stub);
+      const preferPpv = existing.status === 'offline' && raw.status === 'inprogress';
+      attachPpvSource(existing, stub, preferPpv);
       existing.popular = existing.popular || !!raw.popular;
-      if (!existing.status && raw.status) existing.status = raw.status;
+      if (raw.status === 'inprogress' || !existing.status) existing.status = raw.status;
       if (!existing.poster && raw.poster) existing.poster = raw.poster;
+      if (!existing.league && raw.league) existing.league = raw.league;
       // Alias keys (e.g. Wolves → Wolverhampton) onto the survivor.
       byKey.set(key, existing);
       byId.set(bareId, existing);
@@ -411,8 +415,8 @@ export async function loadMatches(): Promise<APIMatch[]> {
     matches = matches.filter(m => m.date && m.date >= startOfDay && m.date < endOfDay);
   } else if (category === 'live') {
     // Not isMatchLive(): its sticky Live set would keep finished games on the
-    // Live tab across auto-refreshes.
-    matches = matches.filter(m => isInLiveWindow(m.date) || m.status === 'inprogress');
+    // Live tab across auto-refreshes. Also drop rows the provider verified offline.
+    matches = matches.filter(m => m.status !== 'offline' && (isInLiveWindow(m.date) || m.status === 'inprogress'));
   } else if (category === 'popular') {
     matches = matches.filter(m => m.popular);
   }

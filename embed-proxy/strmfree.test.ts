@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { __test, resolveStrmfreePlaylist, isStrmfreeEmbedUrl } from './strmfree.mjs';
 import { isAllowedMediaHost } from './hlsNative.mjs';
 
-const { normalizeStream, normalizeStreamList, normalizeSources, parseEmbedPage, playlistPathFor, mapCategory } = __test;
+const { normalizeStream, normalizeStreamList, normalizeSources, enrichLiveStatus, parseEmbedPage, playlistPathFor, mapCategory } = __test;
 
 const embedHtml = (live: boolean) => `
   const STREAM_NAME = 'Sky Sports F1';
@@ -44,6 +44,68 @@ describe('StreamFree catalog', () => {
     ] });
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ status: 'inprogress', popular: true, category: 'motor-sports' });
+  });
+
+  it('preserves league and verifies in-window/24-7 live status without probing far-future fixtures', async () => {
+    const now = 1_795_872_000_000;
+    const rawRows = [
+      {
+        name: 'Wolverhampton Wanderers vs Lincoln City', category: 'soccer', league: 'EFL Championship',
+        stream_key: 'wolverhampton-wanderers-vs-lincoln-city', match_timestamp: Math.floor((now - 45 * 60_000) / 1000),
+        viewers: 60, iframe: 'https://strmfree.st/embed/soccer/wolverhampton-wanderers-vs-lincoln-city1080p',
+        additional_sources: [], team1: { name: 'Wolverhampton Wanderers', logo: '' }, team2: { name: 'Lincoln City', logo: '' },
+      },
+      {
+        name: 'Arsenal vs Chelsea', category: 'soccer', league: 'Premier League',
+        stream_key: 'arsenal-vs-chelsea', match_timestamp: Math.floor((now - 20 * 60_000) / 1000),
+        viewers: 120, iframe: 'https://strmfree.st/embed/soccer/arsenal-vs-chelsea1080p',
+        additional_sources: [], team1: { name: 'Arsenal', logo: '' }, team2: { name: 'Chelsea', logo: '' },
+      },
+      {
+        name: 'Sky Sports Cricket', category: 'cricket', stream_key: 'skysportscricket',
+        match_timestamp: Math.floor((now - 30 * 86_400_000) / 1000), viewers: 5,
+        iframe: 'https://strmfree.st/embed/cricket/skysportscricket1080p', additional_sources: [],
+      },
+      {
+        name: 'Future Match', category: 'soccer', league: 'La Liga',
+        stream_key: 'future-match', match_timestamp: Math.floor((now + 4 * 3_600_000) / 1000),
+        viewers: 0, iframe: 'https://strmfree.st/embed/soccer/future-match1080p', additional_sources: [],
+        team1: { name: 'A', logo: '' }, team2: { name: 'B', logo: '' },
+      },
+    ];
+    const matches = normalizeStreamList({ streams: rawRows }, now);
+    expect(matches[0].league).toBe('EFL Championship');
+
+    const probed: string[] = [];
+    const fetchSources = vi.fn(async (key: string) => {
+      probed.push(key);
+      if (key === 'arsenal-vs-chelsea') return { streams: [{ id: '1' }], hasLive: true };
+      return { streams: [], hasLive: false };
+    });
+
+    await enrichLiveStatus(matches, rawRows, now, fetchSources);
+    expect(probed.sort()).toEqual(['arsenal-vs-chelsea', 'skysportscricket', 'wolverhampton-wanderers-vs-lincoln-city']);
+    expect(matches.find(m => m.id === 'wolverhampton-wanderers-vs-lincoln-city')).toMatchObject({ status: 'offline', popular: false });
+    expect(matches.find(m => m.id === 'arsenal-vs-chelsea')).toMatchObject({ status: 'inprogress', popular: true });
+    expect(matches.find(m => m.id === 'skysportscricket')).toMatchObject({ status: 'offline', popular: false });
+    expect(matches.find(m => m.id === 'future-match')?.status).toBeUndefined();
+  });
+
+  it('fails open when live verification encounters transient upstream errors or rate limits', async () => {
+    const now = 1_795_872_000_000;
+    const rawRows = [
+      {
+        name: 'Sky Sports F1', category: 'racing', stream_key: 'skyf1',
+        match_timestamp: Math.floor((now - 30 * 86_400_000) / 1000), viewers: 200,
+        iframe: 'https://strmfree.st/embed/racing/skyf11080p', additional_sources: [],
+      },
+    ];
+    const matches = normalizeStreamList({ streams: rawRows }, now);
+    const fetchSources = vi.fn(async () => {
+      throw Object.assign(new Error('StreamFree HTTP 429'), { statusCode: 429 });
+    });
+    await enrichLiveStatus(matches, rawRows, now, fetchSources);
+    expect(matches[0].status).toBe('inprogress');
   });
 
   it('lists only live variants once any are up, with readable labels', () => {

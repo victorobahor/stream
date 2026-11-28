@@ -271,6 +271,37 @@ describe('mergeMatchLists', () => {
     expect(merged[0].poster).toBe('https://static.ppvservices.st/bears.jpg');
   });
 
+  it('should promote live PPV ahead of an offline StreamFree primary on merged cards', () => {
+    const strmfree: APIMatch[] = [
+      {
+        id: 'wolves-vs-lincoln',
+        title: 'Wolverhampton Wanderers vs Lincoln City',
+        category: 'football',
+        league: 'EFL Championship',
+        date: now,
+        popular: false,
+        status: 'offline',
+        sources: [{ source: 'strmfree', id: 'wolves-vs-lincoln', category: 'football' }],
+      },
+    ];
+    const ppv: APIMatch[] = [
+      {
+        id: '99123',
+        title: 'Wolves vs Lincoln City',
+        category: 'football',
+        date: now,
+        popular: true,
+        status: 'inprogress',
+        sources: [{ source: 'ppv', id: '99123', category: 'football' }],
+      },
+    ];
+    const merged = mergeMatchLists(strmfree, ppv);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].status).toBe('inprogress');
+    expect(merged[0].sources.map(s => s.source)).toEqual(['ppv', 'strmfree']);
+    expect(merged[0].league).toBe('EFL Championship');
+  });
+
   it('should merge PPV rows that reuse a Streamed match id', () => {
     const streamed: APIMatch[] = [
       {

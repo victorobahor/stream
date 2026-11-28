@@ -12,11 +12,11 @@ export const LIVE_WINDOW_MS = 3 * ONE_HOUR_MS;
 
 // ── Date / time ──
 
-export function formatDate(ts: number): string {
+export function formatDate(ts: number, opts?: { offline?: boolean }): string {
   const d = new Date(ts);
   const now = new Date();
   const diff = d.getTime() - now.getTime();
-  if (diff < 0 && diff > -LIVE_WINDOW_MS) return '🔴 Live now';
+  if (!opts?.offline && diff < 0 && diff > -LIVE_WINDOW_MS) return '🔴 Live now';
   if (diff >= 0 && diff < ONE_HOUR_MS) {
     return `In ${Math.round(diff / 60_000)}m`;
   }
@@ -101,7 +101,8 @@ export function isInLiveWindow(date: number | undefined): boolean {
 }
 
 export function isMatchLive(match: APIMatch): boolean {
-  return state.liveMatchIds.has(match.id) || isInLiveWindow(match.date);
+  if (match.status === 'offline') return false;
+  return match.status === 'inprogress' || state.liveMatchIds.has(match.id) || isInLiveWindow(match.date);
 }
 
 const EPL_TEAMS_REGEX =
@@ -121,6 +122,7 @@ export function isEPLMatch(match: APIMatch): boolean {
 
 function computeIsEPL(match: APIMatch): boolean {
   if ((match.category || '').toLowerCase() !== 'football') return false;
+  if (match.league) return /premier\s+league|\bepl\b/i.test(match.league);
   const title = (match.title || '').toLowerCase();
   if (title.includes('premier league') || title.includes('epl')) return true;
   const home = (match.teams?.home?.name || '').toLowerCase();

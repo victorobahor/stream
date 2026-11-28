@@ -87,9 +87,6 @@ export function attachGlobalDelegates(): void {
       const navLink = target.classList.contains('nav-link') ? target : target.closest('.nav-link') as HTMLElement;
       setActiveNav(navLink);
     }
-    if (target.classList.contains('category-chip')) {
-      setActiveNav(target);
-    }
 
     if (action === 'setActiveNav') {
       setActiveNav(target);

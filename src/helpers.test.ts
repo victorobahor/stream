@@ -319,6 +319,22 @@ describe('filterMatchesByCategory', () => {
     expect(result.map(m => m.id)).toContain('ppv:live-src');
   });
 
+  it('should exclude matches the provider verified as offline from live', () => {
+    const withOffline: APIMatch[] = [
+      ...matches,
+      {
+        id: 'wolves-lincoln',
+        title: 'Wolverhampton Wanderers vs Lincoln City',
+        category: 'football',
+        date: now - 30 * 60_000,
+        popular: false,
+        status: 'offline',
+        sources: [{ source: 'strmfree', id: 'wolves-lincoln', category: 'football' }],
+      },
+    ];
+    expect(filterMatchesByCategory(withOffline, 'live').map(m => m.id)).not.toContain('wolves-lincoln');
+  });
+
   it('should keep popular-only for popular', () => {
     const result = filterMatchesByCategory(matches, 'popular');
     expect(result.map(m => m.id).sort()).toEqual(['live1', 'ppv-motocross', 'ppv:live-src'].sort());

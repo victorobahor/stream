@@ -58,6 +58,7 @@ describe('ppv normalize', () => {
     expect(mapCategory('Motorsports')).toBe('motor-sports');
     expect(mapCategory('24/7 Streams')).toBe('24-7');
     expect(mapCategory('Wrestling')).toBe('wrestling');
+    expect(mapCategory('Miscellaneous')).toBe('other');
     expect(mapCategory('')).toBe('other');
   });
 

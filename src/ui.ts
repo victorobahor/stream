@@ -74,6 +74,7 @@ export function setActiveCategory(cat: string): void {
     const isActive = (chip as HTMLElement).dataset.value === cat;
     chip.classList.toggle('active', isActive);
     chip.setAttribute('aria-pressed', String(isActive));
+    chip.removeAttribute('aria-current');
   });
 }
 

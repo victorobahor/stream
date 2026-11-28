@@ -89,6 +89,29 @@ describe('isEPLMatch', () => {
     expect(isEPLMatch(match)).toBe(false);
   });
 
+  it('should trust provider league metadata over team-name heuristics', () => {
+    const championshipWolves: APIMatch = {
+      id: 'wolves-lincoln',
+      title: 'Wolverhampton Wanderers vs Lincoln City',
+      category: 'football',
+      league: 'EFL Championship',
+      date: Date.now(),
+      popular: false,
+      sources: [],
+      teams: {
+        home: { name: 'Wolverhampton Wanderers', badge: '' },
+        away: { name: 'Lincoln City', badge: '' },
+      },
+    };
+    const eplMatch: APIMatch = {
+      ...championshipWolves,
+      id: 'wolves-arsenal',
+      league: 'Premier League',
+    };
+    expect(isEPLMatch(championshipWolves)).toBe(false);
+    expect(isEPLMatch(eplMatch)).toBe(true);
+  });
+
   it('should not write its result back onto the API object', () => {
     const match: APIMatch = {
       id: '1',
@@ -164,6 +187,19 @@ describe('isMatchLive', () => {
       id: 'm1', title: 'T', category: 'c', date: Date.now() + 3_600_000, popular: false, sources: [],
     };
     expect(isMatchLive(match)).toBe(false);
+  });
+
+  it('should respect explicit inprogress and offline provider statuses', () => {
+    const channel: APIMatch = {
+      id: '24-7-ch', title: 'NFL Network', category: '24-7', date: 0, popular: false, status: 'inprogress', sources: [],
+    };
+    const offlineInWindow: APIMatch = {
+      id: 'wolves', title: 'Wolves vs Lincoln', category: 'football',
+      date: Date.now() - 45 * 60_000, popular: false, status: 'offline', sources: [],
+    };
+    expect(isMatchLive(channel)).toBe(true);
+    expect(isMatchLive(offlineInWindow)).toBe(false);
+    expect(formatDate(offlineInWindow.date, { offline: true })).not.toBe('🔴 Live now');
   });
 });
 

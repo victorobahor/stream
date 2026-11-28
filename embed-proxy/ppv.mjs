@@ -32,6 +32,7 @@ const CATEGORY_MAP = {
   'australian football': 'afl',
   'combat sports': 'fight',
   'ice hockey': 'hockey',
+  miscellaneous: 'other',
   motorsports: 'motor-sports',
   '24/7 streams': '24-7',
 };

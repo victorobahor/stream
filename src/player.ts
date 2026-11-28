@@ -122,6 +122,16 @@ function playableStreams(streams: Stream[]): Stream[] {
   return streams.filter(s => !!s?.embedUrl);
 }
 
+function noLiveBroadcastMessage(match: APIMatch): string {
+  return (
+    notStartedMessage(match) ??
+    finishedMessage(match) ??
+    (match.sources && match.sources.length > 1
+      ? 'No live broadcast is available from any source yet. Check back shortly.'
+      : 'No live broadcast is available from the provider yet. Check back shortly.')
+  );
+}
+
 async function loadAndDisplayStreams(src: { source: string; id: string; category?: string }): Promise<void> {
   const requestId = ++streamLoadRequestId;
   const match = state.currentMatch;
@@ -146,11 +156,11 @@ async function loadAndDisplayStreams(src: { source: string; id: string; category
     if (streams.length === 0) {
       invalidateStreamsCache(src.source, src.id, src.category);
       if (tryNextSource()) return;
-      const reason = notStartedMessage(match) ?? finishedMessage(match) ?? undefined;
+      const reason = noLiveBroadcastMessage(match);
       if (noStreams) {
         noStreams.classList.remove('hidden');
         const p = noStreams.querySelector('p');
-        if (p) p.textContent = reason || 'No working streams found for any source of this match.';
+        if (p) p.textContent = reason;
       }
       showPlaybackError(reason);
       return;
@@ -169,12 +179,13 @@ async function loadAndDisplayStreams(src: { source: string; id: string; category
     if (streamsLoading) streamsLoading.classList.add('hidden');
     invalidateStreamsCache(src.source, src.id, src.category);
     if (tryNextSource()) return;
+    const msg = `Could not reach stream provider (${err instanceof Error ? err.message : String(err)}). Try again shortly.`;
     if (noStreams) {
       noStreams.classList.remove('hidden');
       const p = noStreams.querySelector('p');
-      if (p) p.textContent = `Failed: ${err instanceof Error ? err.message : String(err)}. No other sources available.`;
+      if (p) p.textContent = msg;
     }
-    showPlaybackError();
+    showPlaybackError(msg);
   }
 }
 
@@ -186,7 +197,14 @@ function showPlaybackError(reason?: string): void {
   if (!error) return;
   error.classList.remove('hidden');
   const message = error.querySelector('p');
-  if (message) message.textContent = reason || 'No ad-free stream is available right now. Try another source or stream.';
+  if (message) {
+    const hasAlternatives = (state.currentMatch?.sources?.length ?? 0) > 1 || availableStreams.length > 1;
+    message.textContent =
+      reason ||
+      (hasAlternatives
+        ? 'This stream could not be played right now. Try another source or stream.'
+        : 'This stream could not be played right now. Please try again shortly.');
+  }
 }
 
 export function selectStream(stream: Stream, tabEl?: HTMLButtonElement): void {
@@ -288,11 +306,16 @@ export function openPlayer(match: APIMatch): void {
 
   if (match.sources && match.sources.length > 0) {
     renderSourceButtons(match.sources);
+    el('player-placeholder')?.classList.add('hidden');
+    el('player-loading')?.classList.remove('hidden');
+    const loadingText = el('player-loading-text');
+    if (loadingText) loadingText.textContent = 'Loading streams…';
     allowHlsSourceFailover = true;
     void loadAndDisplayStreams(match.sources[0]);
   } else {
     renderSourceButtons([]);
     el('no-streams')?.classList.remove('hidden');
+    showPlaybackError(noLiveBroadcastMessage(match));
   }
 
   // Render related (lazy import to avoid circular deps)

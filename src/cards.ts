@@ -32,14 +32,18 @@ export function buildMatchCard(match: APIMatch): HTMLElement {
   const sportEmoji = getSportEmoji(match.category);
   const posterUrl = getPosterUrl(match);
   const srcCount = (match.sources || []).length;
+  const offline = match.status === 'offline';
+  const staleChannel = !hasTeams && !!match.date && !isInLiveWindow(match.date);
   const timestamp =
     match.category === '24-7'
       ? '24/7'
-      : match.date && !(match.status === 'inprogress' && !isInLiveWindow(match.date))
-        ? formatDate(match.date)
-        : live
-          ? '🔴 Live now'
-          : '';
+      : offline && staleChannel
+        ? 'Offline'
+        : match.date && !(match.status === 'inprogress' && !isInLiveWindow(match.date))
+          ? formatDate(match.date, { offline })
+          : live
+            ? '🔴 Live now'
+            : '';
 
   const card = document.createElement('article');
   card.className = `match-card${posterUrl ? ' has-poster' : ''}`;

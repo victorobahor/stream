@@ -152,10 +152,14 @@ function assertNotRecentlyFailed(embedKey) {
 
 function markResolveFailed(embedKey, err) {
   if (FAIL_CACHE_TTL_MS <= 0) return;
+  const statusCode = err?.statusCode || 503;
+  // Not-started streams flip live right around kick-off — keep their cache short
+  // so retrying picks up the broadcast promptly instead of stalling for a minute.
+  const ttl = statusCode === 425 ? Math.min(FAIL_CACHE_TTL_MS, 10_000) : FAIL_CACHE_TTL_MS;
   failCache.set(embedKey, {
-    until: Date.now() + FAIL_CACHE_TTL_MS,
+    until: Date.now() + ttl,
     message: err instanceof Error ? err.message : 'HLS resolve failed',
-    statusCode: err?.statusCode || 503,
+    statusCode,
     code: err?.code,
     upstreamStatus: err?.upstreamStatus,
   });

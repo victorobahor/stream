@@ -30,12 +30,14 @@ export interface APIMatch {
   id: string;
   title: string;
   category: string;
+  /** Competition/league name when supplied by the provider (e.g. `Premier League`, `EFL Championship`). */
+  league?: string;
   date: number;
   poster?: string;
   popular: boolean;
   teams?: MatchTeams;
   sources: StreamSource[];
-  /** `inprogress` while the provider reports the stream live. */
+  /** `inprogress` while confirmed live; `offline` when the provider confirmed no live stream yet. */
   status?: string;
 }
 

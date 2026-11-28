@@ -24,7 +24,10 @@ const PREFIX = '/api/strmfree';
 const LIST_TTL_MS = Math.max(15_000, Number(process.env.STRMFREE_CACHE_TTL_MS || 60_000));
 const SOURCES_TTL_MS = 30_000;
 const LIVE_WINDOW_MS = 3 * 3_600_000;
+const PRE_KICKOFF_PROBE_MS = 15 * 60_000;
 const CHANNEL_STALE_MS = 24 * 3_600_000;
+const MAX_LIVE_PROBES = 36;
+const LIVE_PROBE_CONCURRENCY = 4;
 const UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36';
 
@@ -115,6 +118,7 @@ export function normalizeStream(s, now = Date.now()) {
     id: s.stream_key,
     title: s.name || 'Match',
     category,
+    ...(s.league ? { league: s.league } : {}),
     date,
     popular: (live || inLiveWindow) && Number(s.viewers) >= 50,
     status: live ? 'inprogress' : undefined,
@@ -127,6 +131,69 @@ export function normalizeStream(s, now = Date.now()) {
 export function normalizeStreamList(payload, now = Date.now()) {
   const rows = Array.isArray(payload?.streams) ? payload.streams : [];
   return rows.filter(s => s?.stream_key && !s.is_external).map(s => normalizeStream(s, now));
+}
+
+function hasLiveSourceFlag(payload) {
+  if (Array.isArray(payload?.live_sources) && payload.live_sources.length > 0) return true;
+  return Array.isArray(payload?.sources) && payload.sources.some(s => typeof s === 'object' && s?.live === true);
+}
+
+/**
+ * Verify whether in-window fixtures and 24/7 channels actually have a live
+ * source on `/api/v1/sources/{key}` (StreamFree lists auto-created schedule
+ * rows with `sources: []` even after kick-off). Uses bounded concurrency,
+ * shares the per-key sources cache, and fails open on transient errors.
+ */
+export async function enrichLiveStatus(matches, rawRows, now = Date.now(), fetchSources = loadSources) {
+  const rawByKey = new Map();
+  for (const r of Array.isArray(rawRows) ? rawRows : []) {
+    if (r?.stream_key) rawByKey.set(r.stream_key, r);
+  }
+  const candidates = [];
+  for (const match of matches) {
+    const raw = rawByKey.get(match.id);
+    if (!raw || Array.isArray(raw.live_sources)) continue;
+    const explicitLive = Array.isArray(raw.additional_sources) && raw.additional_sources.some(src => src?.live === true);
+    if (explicitLive) continue;
+    const inProbeWindow = match.date > 0 && now >= match.date - PRE_KICKOFF_PROBE_MS && now - match.date < LIVE_WINDOW_MS;
+    const isChannel = match.status === 'inprogress';
+    if (isChannel || inProbeWindow) {
+      candidates.push({ match, raw, priority: (isChannel ? 1_000_000 : 0) + Number(raw.viewers || 0) });
+    }
+  }
+  if (candidates.length === 0) return matches;
+
+  candidates.sort((a, b) => b.priority - a.priority);
+  const queue = candidates.slice(0, MAX_LIVE_PROBES);
+  let idx = 0;
+  let rateLimited = false;
+
+  const worker = async () => {
+    while (idx < queue.length && !rateLimited) {
+      const { match, raw } = queue[idx++];
+      try {
+        const info = await fetchSources(match.id);
+        if (info.hasLive) {
+          match.status = 'inprogress';
+          match.popular = Number(raw.viewers) >= 50;
+        } else {
+          match.status = 'offline';
+          match.popular = false;
+        }
+      } catch (err) {
+        if (err?.statusCode === 404) {
+          match.status = 'offline';
+          match.popular = false;
+        } else if (err?.statusCode === 429) {
+          rateLimited = true;
+        }
+        // Fail open on transient upstream/network errors.
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(LIVE_PROBE_CONCURRENCY, queue.length) }, worker));
+  return matches;
 }
 
 /** Stream keys carry accented team names (`alavés-vs-barcelona`). */
@@ -276,6 +343,13 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+function loadSources(key) {
+  return cached(`sources:${key}`, SOURCES_TTL_MS, async () => {
+    const payload = await upstreamJson(`api/v1/sources/${encodeURIComponent(key)}`);
+    return { streams: normalizeSources(payload), hasLive: hasLiveSourceFlag(payload) };
+  });
+}
+
 /**
  * Handle `/api/strmfree/*` only.
  * @returns {Promise<boolean>} true if handled
@@ -288,8 +362,12 @@ export async function tryHandleStrmfreeRequest(req, res) {
 
   try {
     if (rest === '/matches' || rest === '/matches/') {
-      const matches = await cached('streams', LIST_TTL_MS, async () =>
-        normalizeStreamList(await upstreamJson('api/v1/streams')));
+      const matches = await cached('streams', LIST_TTL_MS, async () => {
+        const payload = await upstreamJson('api/v1/streams');
+        const now = Date.now();
+        const normalized = normalizeStreamList(payload, now);
+        return enrichLiveStatus(normalized, payload?.streams, now);
+      });
       sendJson(res, 200, matches);
       return true;
     }
@@ -301,8 +379,7 @@ export async function tryHandleStrmfreeRequest(req, res) {
         sendJson(res, 400, { error: 'Bad stream key' });
         return true;
       }
-      const streams = await cached(`sources:${key}`, SOURCES_TTL_MS, async () =>
-        normalizeSources(await upstreamJson(`api/v1/sources/${encodeURIComponent(key)}`)));
+      const { streams } = await loadSources(key);
       sendJson(res, 200, streams);
       return true;
     }
@@ -320,4 +397,4 @@ export async function tryHandleStrmfreeRequest(req, res) {
   }
 }
 
-export const __test = { normalizeStream, normalizeStreamList, normalizeSources, parseEmbedPage, playlistPathFor, mapCategory, variantLabel };
+export const __test = { normalizeStream, normalizeStreamList, normalizeSources, enrichLiveStatus, parseEmbedPage, playlistPathFor, mapCategory, variantLabel };

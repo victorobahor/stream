@@ -110,6 +110,7 @@ export function filterMatchesByCategory(
 ): APIMatch[] {
   if (category === 'live') {
     return matches.filter(m => {
+      if (m.status === 'offline') return false;
       // Streamed / merged cards from the live fetch — keep even if kickoff is
       // outside the 3h badge window (e.g. motorsport endurance).
       if (!String(m.id).startsWith('ppv:')) return true;

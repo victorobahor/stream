@@ -30,7 +30,10 @@ export function applyMultiviewSidebarFilters(): void {
   if (!isMultiviewVisible()) return;
 
   let matches = filterMatchesWithSources(state.allMatches);
-  matches = filterMatchesByCategory(matches, state.currentCategory);
+  matches = filterMatchesByCategory(
+    matches,
+    state.multiviewSportFilter === '24-7' ? 'all' : state.currentCategory,
+  );
 
   if (state.multiviewSearchQuery) {
     matches = filterMatchesBySearch(matches, state.multiviewSearchQuery);
