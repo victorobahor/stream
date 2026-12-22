@@ -206,6 +206,8 @@ test('a reload brings back the stream that was still connecting', async ({ page,
   api.keepConnecting = true;
   await page.goto('/multi-view');
   await loadStream(page, 'Boston Celtics vs Miami Heat').click();
+  // Choosing the other stream sooner would leave this one unopened.
+  await expect.poll(() => api.opened).toHaveLength(1);
   await screen(page, 1).getByLabel('Stream').selectOption('720p');
   await expect.poll(() => api.opened).toHaveLength(2);
 
