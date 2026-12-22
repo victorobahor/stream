@@ -178,7 +178,9 @@ test.describe('on a touch phone', () => {
   test('the chosen sport is in view when the page opens, however far along the row', async ({ page }) => {
     await page.goto('/all?sport=tennis');
     await expect(page.getByRole('article')).toHaveCount(1);
-    await expect(page.getByRole('button', { name: 'Tennis', pressed: true })).toBeInViewport({ ratio: 1 });
+    // The last chip: browsers round the end of a row to whole pixels, so with some fonts
+    // a fraction of a pixel of it stays outside.
+    await expect(page.getByRole('button', { name: 'Tennis', pressed: true })).toBeInViewport({ ratio: 0.99 });
   });
 
   test('links and buttons are large enough for a finger', async ({ page }) => {
