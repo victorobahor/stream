@@ -4,18 +4,20 @@ Live sports streaming web application — browse, search, and watch live sports 
 
 ## Features
 
-- **Dual providers** — StreamFree ([strmfree.st](https://strmfree.st/api)) as primary catalog, PPV merged in parallel. Streamed shut down in October 2026 and has been removed.
-- **Browse matches** by category: Live, All Matches, Today, Popular
+- **Dual providers** — StreamFree ([strmfree.st](https://strmfree.st/api)) as primary catalog, PPV merged in parallel. When one is slow or down, the other one's matches still show, with a note that some are missing. Streamed shut down in October 2026 and has been removed.
+- **Browse matches** — Live, All, Today and Popular, in kick-off order and grouped by day
+- **Real addresses** — every tab, sport, search, match and Multi View has its own URL, so Back, reload, new tabs and saved links all work
+- **Quiet days** — when no match is on, Live says so, names the next one with a countdown and keeps 24/7 channels in a section of their own
 - **Filter by sport** — dynamically loaded sports list with emoji icons
-- **Search** matches by title, team name, or category
+- **Search** by team, league or sport, in any word order and with or without accents
 - **No ads** — every stream plays in the app's own `<video>`. Provider pages are read on the server as data and never framed (CSP `frame-src 'none'`), so provider ad scripts, popunders and trackers never load. Ads burned into the broadcast picture itself cannot be removed.
-- **Multi-View mode** — watch up to 4 streams with adaptive quality, a 24-second forward buffer target, bounded back buffers, and independent recovery.
+- **Multi-View mode** — watch up to 4 streams with adaptive quality, a 24-second forward buffer target, bounded back buffers, and independent recovery. One screen has sound at a time; matches that have not started wait and open by themselves.
 - **Drag-and-drop** matches into stream slots, with session persistence via localStorage
-- **EPL detection** — Premier League matches get a special badge and priority sorting
-- **Live auto-refresh** — updates every 60 seconds in the Live category
-- **Responsive design** — desktop, tablet, and mobile breakpoints
-- **Dark theme** with animated orb background and glassmorphism UI
-- **DOM XSS hardened** — all external data sanitized via `escapeHtml`, `sanitizeUrl`, and delegated event handlers
+- **EPL detection** — Premier League matches are labelled and come first among matches that start together
+- **Auto-refresh** — the open list updates every 60 seconds without moving the page, reloading artwork or losing keyboard focus
+- **Any screen, any input** — phone to wide desktop, keyboard, screen readers, 200% text, reduced motion and Windows high contrast
+- **Dark theme** with system fonts; nothing loads from third-party font or script hosts
+- **DOM XSS hardened** — external data is only ever written as text, and URLs go through `sanitizeUrl`
 
 ## Tech Stack
 
@@ -33,7 +35,6 @@ Live sports streaming web application — browse, search, and watch live sports 
 
 ```bash
 npm install
-cp .env.example .env   # optional PPV / HLS overrides
 npm run dev            # Vite + provider BFFs + embed proxy on http://localhost:3000
 ```
 
@@ -75,10 +76,10 @@ Chromium (Playwright) needs adequate `/dev/shm` for HLS resolve — `docker-comp
 
 ```
 ├── index.html               # Single HTML page (data-action delegation, no inline handlers)
-├── style.css                # All styles
+├── style.css                # Layer order and imports; the styles are in src/styles/
 ├── Dockerfile               # Multi-stage: Vite build + Playwright Node server
 ├── docker-compose.yml
-├── .env.example             # Optional PPV / HLS env overrides
+├── .env.example             # Names of the optional settings; no .env file is read
 ├── vite.config.ts
 ├── tsconfig.json
 ├── package.json
@@ -87,22 +88,32 @@ Chromium (Playwright) needs adequate `/dev/shm` for HLS resolve — `docker-comp
 │   ├── vitePlugin.ts        # Dev middleware (same handlers)
 │   ├── strmfree.mjs         # StreamFree BFF + browserless playlist resolver
 │   ├── hlsNative.mjs        # Native HLS mint via Playwright
-│   └── ppv.mjs              # PPV BFF → api.ppv.st
+│   ├── ppv.mjs              # PPV BFF → api.ppv.st
+│   ├── sendJson.mjs         # JSON answers for both BFFs, gzipped
+│   ├── compression.mjs      # Brotli and gzip, kept in memory for static files
+│   └── securityHeaders.mjs  # CSP and the other response headers
+├── public/                  # Icons, web app manifest, robots.txt
 └── src/
-    ├── app.ts               # Entry point: init(), auto-refresh, UI orchestration
+    ├── app.ts               # Entry point: routes, auto-refresh, page hide/show
+    ├── router.ts            # Addresses, history and scroll positions
+    ├── views.ts             # Puts one view on screen: lists, one match, Multi View
     ├── types.ts             # Sport, APIMatch, Stream, AppState... interfaces
-    ├── state.ts             # Typed state, API hosts, CSP connect-src union
-    ├── helpers.ts           # Sanitization, category filters, shouldProxyEmbed()
-    ├── format.ts            # Dates, sport emoji, posters
+    ├── state.ts             # Typed app state
     ├── api.ts               # StreamFree + PPV fetch, mergeMatchLists(), loadStreams()
-    ├── cards.ts             # Match cards / render
-    ├── filters.ts           # Category + sport filters on merged list
-    ├── player.ts            # openPlayer(), stream selection
+    ├── schedule.ts          # Is it live, soon or over; grouping by day; channels
+    ├── format.ts            # Dates, countdowns, stream names, sport emoji
+    ├── helpers.ts           # URL sanitizing, filters, search, sorting
+    ├── dom.ts               # h(), icon(), and reconcile() for lists that refresh in place
+    ├── home.ts              # Live, All, Today, Popular: filters, search, empty and error states
+    ├── cards.ts             # Match cards and schedule rows
+    ├── chips.ts             # Sport filter; chipScroll.ts scrolls it sideways
+    ├── player.ts            # One match: streams, failover, more to watch
     ├── hlsPlayer.ts         # Native video lifecycle, reconnect, and buffering
-    ├── related.ts           # Related matches
-    ├── ui.ts                # Home, skeleton, sports bar
+    ├── mediaStop.ts         # Stops or pauses playback when a view or the page goes away
+    ├── toast.ts             # Short messages and screen-reader announcements
     ├── delegates.ts         # Global event delegation
-    └── multiview/           # Grid, sidebar, slots, modal
+    ├── multiview/           # Grid, slots, match list, picker dialog
+    └── styles/              # tokens, base, components, layout, matches, player, multiview, utilities
 ```
 
 ## Providers & playback
@@ -112,9 +123,9 @@ Chromium (Playwright) needs adequate `/dev/shm` for HLS resolve — `docker-comp
 | **StreamFree** | Browser → `/api/strmfree/matches` (server BFF) | `/api/strmfree/stream/{key}` | Server reads the signed playlist from the embed page (no browser) → native HLS |
 | **PPV** | Browser → `/api/ppv/*` (server BFF) | Same BFF for stream list | Chromium mints the playlist on the server → same native HLS path |
 
-Matches present in both catalogs are merged into one card with both sources (StreamFree ranked above PPV). PPV-only rows use ids prefixed with `ppv:`. When nothing is live on first load, the home page falls back to Today. Upcoming games say they haven't started instead of reporting an outage; earlier games that already finished sink below upcoming ones.
+Matches present in both catalogs are merged into one card with both sources (StreamFree ranked above PPV). PPV-only rows use ids prefixed with `ppv:`. Upcoming games show a countdown instead of trying to play and reporting an outage; games that already finished are listed last, under Earlier.
 
-Optional env (see `.env.example`):
+Optional settings (see `.env.example`). They are environment variables, set before the command as in `PPV_BASE_URL=https://… npm run dev`, or under `environment:` in `docker-compose.yml`. A `.env` file is not read.
 
 - `STRMFREE_BASE_URL` — default `https://strmfree.st/`
 - `STRMFREE_CACHE_TTL_MS` — StreamFree list cache (default 60s; their API asks to be cached)
@@ -146,13 +157,12 @@ Use four unique titles that are live now; schedules and source availability chan
 
 ## Security
 
-All user-controlled data (match titles, team names, stream URLs, poster paths) is sanitized before DOM insertion:
+Everything from outside (match titles, team names, stream URLs, poster paths) is treated as text, never as markup:
 
-- `escapeHtml(str)` — escapes `& < > " '` for safe innerHTML usage
+- `h(tag, attributes, ...children)` in `src/dom.ts` builds every element; strings become text nodes
 - `sanitizeUrl(url)` — blocks `javascript:`, `data:`, `vbscript:` protocols
-- `matchTextIncludes(match, query)` — typed, reusable search filter
 - Event handlers use `data-action` + delegated listeners (no inline handlers)
-- No `eval`, no `innerHTML` with unsanitized external data
+- No `eval` and no `innerHTML`
 - The HLS proxy only opens StreamFree player pages and iframes listed in the PPV catalog and only fetches media from allowlisted hosts; CSP `connect-src 'self'` and `frame-src 'none'`
 
 ## API

@@ -1,4 +1,4 @@
-import type { APIMatch, SportEmojiMap } from './types';
+import type { APIMatch, SportEmojiMap, Stream } from './types';
 import { state } from './state';
 
 const ONE_HOUR_MS = 3_600_000;
@@ -12,31 +12,98 @@ export const LIVE_WINDOW_MS = 3 * ONE_HOUR_MS;
 
 // ── Date / time ──
 
-export function formatDate(ts: number, opts?: { offline?: boolean }): string {
-  const d = new Date(ts);
-  const now = new Date();
-  const diff = d.getTime() - now.getTime();
-  if (!opts?.offline && diff < 0 && diff > -LIVE_WINDOW_MS) return '🔴 Live now';
-  if (diff >= 0 && diff < ONE_HOUR_MS) {
-    return `In ${Math.round(diff / 60_000)}m`;
+const MINUTE_MS = 60_000;
+export const DAY_MS = 24 * ONE_HOUR_MS;
+
+/**
+ * Clock times follow the reader's own settings (19:00 or 7:00 PM). Day and
+ * month names stay English, like the rest of the page.
+ */
+const wordsLocale = globalThis.navigator?.languages?.find(l => /^en\b/i.test(l)) ?? 'en-GB';
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+const longDay = new Intl.DateTimeFormat(wordsLocale, { weekday: 'long', day: 'numeric', month: 'long' });
+const shortDay = new Intl.DateTimeFormat(wordsLocale, { weekday: 'short', day: 'numeric', month: 'short' });
+const weekday = new Intl.DateTimeFormat(wordsLocale, { weekday: 'short' });
+const dayAndMonth = new Intl.DateTimeFormat(wordsLocale, { day: 'numeric', month: 'short' });
+
+export function plural(count: number, singular: string, many = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : many}`;
+}
+
+/** Keeps a time and its AM or PM, or a number and its unit, on one line. */
+const NBSP = '\u00A0';
+
+export function formatTime(ts: number): string {
+  return clock.format(ts).replace(/\s/g, NBSP);
+}
+
+/** Whole calendar days between now and `ts`: 0 today, 1 tomorrow, -1 yesterday. */
+export function daysFromToday(ts: number, now: number = Date.now()): number {
+  const day = (t: number) => {
+    const d = new Date(t);
+    // Compare calendar dates in UTC so a clock change never adds or drops a day.
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS;
+  };
+  return day(ts) - day(now);
+}
+
+/** Heading for a day: "Today", "Tomorrow", "Saturday 26 December". */
+export function formatDay(ts: number, now: number = Date.now()): string {
+  const days = daysFromToday(ts, now);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  if (days === -1) return 'Yesterday';
+  return longDay.format(ts);
+}
+
+/** Day for tight spaces: "" for today, then "Tomorrow", "Sat 26 Dec". */
+export function formatShortDay(ts: number, now: number = Date.now()): string {
+  const days = daysFromToday(ts, now);
+  if (days === 0) return '';
+  return Math.abs(days) === 1 ? formatDay(ts, now) : shortDay.format(ts);
+}
+
+/** Short and complete on its own: "19:00", "Tomorrow, 19:00", "Sat 26 Dec, 19:00". */
+export function formatWhen(ts: number, now: number = Date.now()): string {
+  const day = formatShortDay(ts, now);
+  return day ? `${day}, ${formatTime(ts)}` : formatTime(ts);
+}
+
+/** The shortest that names the day too: "19:00", "Sat 19:00", and "2 Jan" from a week away. */
+export function formatDayTime(ts: number, now: number = Date.now()): string {
+  const days = daysFromToday(ts, now);
+  if (days === 0) return formatTime(ts);
+  return days > 0 && days < 7 ? `${weekday.format(ts)} ${formatTime(ts)}` : dayAndMonth.format(ts);
+}
+
+/** Fits after "starts": "today at 19:00", "on Saturday 26 December at 19:00". */
+export function formatStart(ts: number, now: number = Date.now()): string {
+  const day = formatDay(ts, now);
+  return `${/^(Today|Tomorrow|Yesterday)$/.test(day) ? day.toLowerCase() : `on ${day}`} at ${formatTime(ts)}`;
+}
+
+/** "in 38 min", "in 2 h 5 min", "in 3 days"; null once the time has come. */
+export function formatCountdown(ts: number, now: number = Date.now()): string | null {
+  const minutes = Math.ceil((ts - now) / MINUTE_MS);
+  if (minutes <= 0) return null;
+  if (minutes < 60) return `in ${minutes}${NBSP}min`;
+  const hours = Math.floor(minutes / 60);
+  const days = daysFromToday(ts, now);
+  // The day the clocks go back has 25 hours, so 24 hours from now can still be today.
+  if (hours < 24 || days < 1) {
+    const rest = minutes % 60;
+    return hours < 6 && rest ? `in ${hours}${NBSP}h ${rest}${NBSP}min` : `in ${hours}${NBSP}h`;
   }
-  if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
-  return (
-    d.toLocaleDateString([], { month: 'short', day: 'numeric' }) +
-    ' ' +
-    d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  );
+  return days === 1 ? 'tomorrow' : `in ${days}${NBSP}days`;
 }
 
 /** Upcoming games have no provider player yet; give them a grace window before kick-off. */
-const PRE_KICKOFF_GRACE_MS = 15 * 60_000;
+const PRE_KICKOFF_GRACE_MS = 15 * MINUTE_MS;
 
 /** Why a stream failed when the game has not kicked off yet, or null once it is near/under way. */
 export function notStartedMessage(match: APIMatch | null | undefined, now: number = Date.now()): string | null {
   if (!match?.date || match.status === 'inprogress' || match.date - now <= PRE_KICKOFF_GRACE_MS) return null;
-  return `This match hasn't started yet (kick-off ${formatDate(match.date)}). Streams usually go live shortly before kick-off.`;
+  return `This match hasn't started yet. It starts ${formatStart(match.date, now)}. Streams usually open shortly before the start.`;
 }
 
 /** Kicked off longer ago than any live window — providers keep these listed for the day. */
@@ -48,7 +115,7 @@ export function isMatchFinished(match: APIMatch | null | undefined, now: number 
 /** Why every stream failed for a game that is probably over, or null. */
 export function finishedMessage(match: APIMatch | null | undefined, now: number = Date.now()): string | null {
   if (!isMatchFinished(match, now)) return null;
-  return 'This match has probably finished — providers take streams down after the final whistle.';
+  return 'This match has probably finished. Streams are taken down soon after the end.';
 }
 
 export function capitalize(str: string): string {
@@ -61,8 +128,7 @@ const sportLabelCache = new Map<string, string>();
 
 /**
  * Human label for a sport id or raw category (`american-football` → `American Football`).
- * Prefers the API sports list name when available.
- * ⚡ Bolt: Uses O(1) Map caching to eliminate O(N) array scans during list rendering.
+ * Prefers the API sports list name when available, cached for list rendering.
  */
 export function formatSportLabel(sport: string): string {
   const raw = (sport || '').trim();
@@ -83,6 +149,7 @@ export function formatSportLabel(sport: string): string {
 
   const cached = sportLabelCache.get(key);
   if (cached) return cached;
+  if (key === '24-7') return '24/7 Channels';
 
   return raw
     .split(/[-_\s]+/)
@@ -93,16 +160,44 @@ export function formatSportLabel(sport: string): string {
 
 // ── Match utilities ──
 
-/** True when the kick-off time is within the live window, ignoring the sticky Live set. */
-export function isInLiveWindow(date: number | undefined): boolean {
+/** True when the kick-off time is within the live window. */
+export function isInLiveWindow(date: number | undefined, now: number = Date.now()): boolean {
   if (!date) return false;
-  const diff = Date.now() - date;
+  const diff = now - date;
   return diff >= 0 && diff < LIVE_WINDOW_MS;
 }
 
-export function isMatchLive(match: APIMatch): boolean {
+/** On air: the provider says so, or it started recently and nobody says otherwise. */
+export function isMatchLive(match: APIMatch, now: number = Date.now()): boolean {
   if (match.status === 'offline') return false;
-  return match.status === 'inprogress' || state.liveMatchIds.has(match.id) || isInLiveWindow(match.date);
+  return match.status === 'inprogress' || isInLiveWindow(match.date, now);
+}
+
+/** The name shown everywhere: both teams when the provider lists them, else its title. */
+export function matchTitle(match: APIMatch): string {
+  const home = match.teams?.home?.name;
+  const away = match.teams?.away?.name;
+  return home && away ? `${home} vs ${away}` : match.title || 'Match';
+}
+
+/**
+ * A short name for each stream: quality, language or broadcaster, whatever the
+ * provider supplies. Names are numbered only when two would read the same.
+ */
+export function streamNames(streams: Stream[]): string[] {
+  const names = streams.map((stream, i) => {
+    // StreamFree writes "1080p · Source 2", but "source" already means provider here.
+    const label = (stream.language || '').replace(/\s*·\s*source \d+$/i, '').trim();
+    const name = /^(stream|unknown)?$/i.test(label) ? `Stream ${i + 1}` : label;
+    return stream.hd && !/\b(hd|fhd|4k|\d{3,4}p)\b/i.test(name) ? `${name} HD` : name;
+  });
+  const used = new Map<string, number>();
+  return names.map(name => {
+    if (names.indexOf(name) === names.lastIndexOf(name)) return name;
+    const count = (used.get(name) ?? 0) + 1;
+    used.set(name, count);
+    return `${name} (${count})`;
+  });
 }
 
 const EPL_TEAMS_REGEX =
@@ -175,20 +270,4 @@ export function getSportEmoji(sport: string): string {
  */
 export function getPosterUrl(match: APIMatch): string | null {
   return match.poster && /^https:\/\//i.test(match.poster) ? match.poster : null;
-}
-
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
-
-export function showToast(msg: string, type: string = 'info', duration: number = 3000): void {
-  const t = document.getElementById('toast');
-  if (!t) return;
-  // Back-to-back toasts share one element: cancel the previous timer so it
-  // cannot clear the message that replaced it.
-  if (toastTimer) clearTimeout(toastTimer);
-  t.textContent = msg;
-  t.className = `toast show ${type}`;
-  toastTimer = setTimeout(() => {
-    t.className = 'toast';
-    toastTimer = null;
-  }, duration);
 }

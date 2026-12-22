@@ -1,0 +1,371 @@
+/* ── Skip link ── */
+
+.skip-link {
+  position: fixed;
+  inset: var(--space-2) auto auto var(--space-2);
+  z-index: 30;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-s);
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+
+  &:not(:focus-visible) {
+    translate: 0 -200%;
+  }
+}
+
+/* ── Header ── */
+
+.site-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 20;
+  padding-inline: var(--gutter);
+  border-block-end: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.site-header-bar {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-4);
+  block-size: var(--bar-h);
+  max-inline-size: var(--content);
+  margin-inline: auto;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-block-size: var(--target);
+  margin-inline-end: var(--space-3);
+  border-radius: var(--radius-s);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.logo-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: 0.5rem;
+  background: var(--accent-fill);
+  color: #fff;
+}
+
+.logo-accent {
+  color: var(--accent-text);
+}
+
+/* ── Tabs: Live, All, Today, Popular ── */
+
+.tabs {
+  align-self: stretch;
+
+  & ul,
+  & li {
+    display: flex;
+    block-size: 100%;
+  }
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--space-3);
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto var(--space-3) -1px;
+    block-size: 3px;
+    border-radius: 3px 3px 0 0;
+    background: transparent;
+  }
+
+  &:focus-visible {
+    outline-offset: -4px;
+    border-radius: var(--radius-m);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--text);
+    }
+  }
+
+  &[aria-current="page"] {
+    color: var(--text);
+
+    &::after {
+      background: var(--accent);
+    }
+  }
+}
+
+/* ── Search ── */
+
+.site-search {
+  justify-self: end;
+  inline-size: min(100%, 20rem);
+
+  & form {
+    position: relative;
+  }
+
+  & .icon {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0.6875rem;
+    margin-block: auto;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+
+  & kbd {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0.5rem;
+    display: grid;
+    place-items: center;
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+    margin-block: auto;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    color: var(--text-3);
+    font: 600 var(--text-xs) / 1 var(--font);
+    pointer-events: none;
+  }
+
+  /* The shortcut hint is for keyboards, and only while the field is idle. */
+  &:focus-within kbd,
+  & input:not(:placeholder-shown) ~ kbd {
+    display: none;
+  }
+
+  @media (pointer: coarse) or (width < 62rem) {
+    & kbd {
+      display: none;
+    }
+  }
+}
+
+/* As tall as the search field beside it. */
+.header-link {
+  min-block-size: max(2.5rem, var(--target));
+}
+
+.header-link[aria-current="page"] {
+  background: var(--accent-fill);
+  border-color: transparent;
+  color: #fff;
+}
+
+/* ── Page ── */
+
+.main {
+  inline-size: 100%;
+  max-inline-size: calc(var(--content) + 2 * var(--gutter));
+  margin-inline: auto;
+  /* The footer starts below the first screen, so it never jumps when the page fills in. */
+  min-block-size: 100svh;
+  padding-inline: var(--gutter);
+  padding-block-end: var(--space-7);
+}
+
+/*
+ * Whatever gets the keyboard scrolls to below the pinned header. Set here and not as
+ * `scroll-padding` on the page, which would scroll it for the header's own controls too.
+ */
+.main,
+.main :is(a, button, input, select, [tabindex]) {
+  scroll-margin-block-start: calc(var(--sticky-h) + var(--space-4));
+}
+
+.site-footer {
+  padding: var(--space-5) var(--gutter) max(var(--space-5), env(safe-area-inset-bottom, 0px));
+  border-block-start: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--target);
+  padding: 0 var(--space-2) 0 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--text);
+    }
+  }
+}
+
+/* Tablets: give the search field the space between things. */
+@media (48rem <= width < 62rem) {
+  .site-header-bar {
+    column-gap: var(--space-2);
+  }
+
+  .logo {
+    margin-inline-end: var(--space-1);
+  }
+
+  .tab {
+    padding-inline: var(--space-2);
+
+    &::after {
+      inset-inline: var(--space-2);
+    }
+  }
+}
+
+/* ── Phones ── */
+
+@media (width < 48rem) {
+  /* The bar scrolls away and the tabs stay: one 44px row over the matches. */
+  .site-header {
+    inset-block-start: calc(-1 * var(--bar-h));
+
+    /* Whatever the keyboard is on has to be on screen, without scrolling the page back to its top. */
+    &:has(:focus-visible) {
+      inset-block-start: 0;
+    }
+  }
+
+  .site-header-bar {
+    grid-template: var(--bar-h) var(--tabs-h) / minmax(0, 1fr) auto auto;
+    column-gap: var(--space-2);
+    block-size: auto;
+
+    /* While searching, the field takes the place of the site name. */
+    &:has(.site-search:focus-within, .search-input:not(:placeholder-shown)) {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+
+      & .logo-text {
+        display: none;
+      }
+    }
+  }
+
+  /* When very large text leaves no room, the name wraps out of sight instead of under the buttons. */
+  .logo {
+    justify-self: start;
+    flex-wrap: wrap;
+    align-content: start;
+    row-gap: var(--space-3);
+    max-inline-size: 100%;
+    block-size: 2.75rem;
+    margin: 0;
+    padding-block: 0.375rem;
+    overflow: clip;
+  }
+
+  .tabs {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    margin-inline: calc(-1 * var(--space-2));
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    & li {
+      flex: 1;
+    }
+  }
+
+  .tab {
+    flex: 1;
+
+    &::after {
+      inset-block-end: 0;
+    }
+  }
+
+  /* A single button until it is used. */
+  .site-search {
+    inline-size: 2.75rem;
+
+    & .icon {
+      inset-inline: 0;
+      margin-inline: auto;
+      color: var(--text);
+    }
+
+    & .search-input {
+      min-block-size: 2.75rem;
+      padding-inline: 0;
+      border-color: var(--line);
+      background: var(--surface-2);
+
+      &::placeholder {
+        color: transparent;
+      }
+    }
+
+    &:focus-within,
+    &:has(input:not(:placeholder-shown)) {
+      inline-size: 100%;
+
+      & .icon {
+        inset-inline: 0.75rem auto;
+        color: var(--text-3);
+      }
+
+      & .search-input {
+        padding-inline: 2.5rem var(--space-3);
+        border-color: var(--line-strong);
+
+        &::placeholder {
+          color: var(--text-3);
+        }
+      }
+    }
+  }
+
+  .header-link {
+    inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .header-link-text {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+
+/* Phones held sideways have no height to spare for a pinned header. */
+@media (height < 30rem) {
+  :root {
+    --sticky-h: 0px;
+  }
+
+  .site-header {
+    position: static;
+  }
+}

@@ -3,7 +3,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e/local',
   globalSetup: './e2e/local/setup.ts',
-  workers: 1,
+  // Playing four videos at once needs a small CI machine to itself.
+  workers: process.env.CI ? 1 : 3,
   timeout: 90_000,
   expect: { timeout: 15_000 },
   outputDir: 'test-results/local',
@@ -15,7 +16,9 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'PORT=3101 npm start',
+    command: 'npm start',
+    // Without providers, a match list that slips past the mocks fails instead of coming from a real one.
+    env: { PORT: '3101', PPV_BASE_URL: 'http://127.0.0.1:9/', STRMFREE_BASE_URL: 'http://127.0.0.1:9/' },
     url: 'http://127.0.0.1:3101',
     reuseExistingServer: false,
   },

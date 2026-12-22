@@ -13,6 +13,8 @@
  * resolves the m3u8 with plain HTTP (`resolveStrmfreePlaylist`) — no browser.
  */
 
+import { sendJson } from './sendJson.mjs';
+
 const CONFIGURED_BASE = process.env.STRMFREE_BASE_URL
   ? process.env.STRMFREE_BASE_URL.replace(/\/?$/, '/')
   : null;
@@ -336,13 +338,6 @@ export async function resolveStrmfreePlaylist(embedUrlRaw, read = readText) {
   return { playlistUrl: playlist.href, referer: embed.href };
 }
 
-function sendJson(res, status, body) {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(body));
-}
-
 function loadSources(key) {
   return cached(`sources:${key}`, SOURCES_TTL_MS, async () => {
     const payload = await upstreamJson(`api/v1/sources/${encodeURIComponent(key)}`);
@@ -368,7 +363,7 @@ export async function tryHandleStrmfreeRequest(req, res) {
         const normalized = normalizeStreamList(payload, now);
         return enrichLiveStatus(normalized, payload?.streams, now);
       });
-      sendJson(res, 200, matches);
+      await sendJson(req, res, 200, matches);
       return true;
     }
 
@@ -376,23 +371,23 @@ export async function tryHandleStrmfreeRequest(req, res) {
     if (streamMatch) {
       const key = decodeURIComponent(streamMatch[1]);
       if (!STREAM_KEY.test(key)) {
-        sendJson(res, 400, { error: 'Bad stream key' });
+        await sendJson(req, res, 400, { error: 'Bad stream key' });
         return true;
       }
       const { streams } = await loadSources(key);
-      sendJson(res, 200, streams);
+      await sendJson(req, res, 200, streams);
       return true;
     }
 
-    sendJson(res, 404, { error: 'Not found' });
+    await sendJson(req, res, 404, { error: 'Not found' });
     return true;
   } catch (err) {
     // An unknown key is "no streams", not an outage.
     if (err?.statusCode === 404) {
-      sendJson(res, 200, []);
+      await sendJson(req, res, 200, []);
       return true;
     }
-    sendJson(res, err?.statusCode || 502, { error: err instanceof Error ? err.message : String(err) });
+    await sendJson(req, res, err?.statusCode || 502, { error: err instanceof Error ? err.message : String(err) });
     return true;
   }
 }

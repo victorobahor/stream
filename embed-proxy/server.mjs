@@ -8,8 +8,8 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { acceptsEncoding, compressedFile, MIN_COMPRESS_BYTES } from './compression.mjs';
 import { tryHandleHlsRequest } from './hlsNative.mjs';
 import { tryHandlePpvRequest } from './ppv.mjs';
 import { tryHandleStrmfreeRequest } from './strmfree.mjs';
@@ -36,11 +36,13 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.avif': 'image/avif',
   '.ico': 'image/x-icon',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
@@ -49,53 +51,38 @@ const MIME = {
   '.xml': 'application/xml; charset=utf-8',
 };
 
-const GZIP_TYPES = new Set([
+const COMPRESSIBLE_TYPES = new Set([
   'text/html; charset=utf-8',
   'text/javascript; charset=utf-8',
   'text/css; charset=utf-8',
   'application/json',
+  'application/manifest+json',
+  'application/xml; charset=utf-8',
   'image/svg+xml',
   'text/plain; charset=utf-8',
 ]);
 
 const SECURITY_HEADERS = appSecurityHeaders({});
 
-async function send(req, res, status, type, body, extraHeaders = {}, headerSet = SECURITY_HEADERS) {
+async function send(res, status, type, body, extraHeaders = {}, headerSet = SECURITY_HEADERS) {
   const headers = {
     'Content-Type': type,
-    'Cache-Control':
-      type.includes('text/html') && !extraHeaders['Cache-Control']
-        ? 'no-store'
-        : extraHeaders['Cache-Control'] || 'no-cache',
+    // Asks for the current page on every visit. "no-store" would also keep it
+    // out of the back/forward cache.
+    'Cache-Control': 'no-cache',
     ...headerSet,
     ...extraHeaders,
   };
+  if (COMPRESSIBLE_TYPES.has(type)) headers['Vary'] = 'Accept-Encoding';
 
   const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
-  if (wantsGzip(req, type) && buf.length >= 256) {
-    headers['Content-Encoding'] = 'gzip';
-    headers['Vary'] = 'Accept-Encoding';
-    const gzipped = await new Promise((resolve, reject) => {
-      zlib.gzip(buf, (err, out) => (err ? reject(err) : resolve(out)));
-    });
-    headers['Content-Length'] = gzipped.length;
-    res.writeHead(status, headers);
-    res.end(gzipped);
-    return;
-  }
-
   headers['Content-Length'] = buf.length;
   res.writeHead(status, headers);
   res.end(buf);
 }
 
-function wantsGzip(req, type) {
-  const accept = req.headers['accept-encoding'] || '';
-  return accept.includes('gzip') && GZIP_TYPES.has(type);
-}
-
 async function sendApp(req, res, status, type, body, extraHeaders = {}) {
-  await send(req, res, status, type, body, extraHeaders, appSecurityHeaders(req));
+  await send(res, status, type, body, extraHeaders, appSecurityHeaders(req));
 }
 
 function safeJoin(root, reqPath) {
@@ -107,16 +94,31 @@ function safeJoin(root, reqPath) {
   return joined;
 }
 
+/**
+ * True for addresses that never name a file. The id in /watch/<id> can end in
+ * ".js", and a stray "%" ("/watch/100%") makes a path that does not decode.
+ */
+function isAppAddress(pathname) {
+  if (pathname === '/' || pathname.startsWith('/watch/')) return true;
+  try {
+    decodeURIComponent(pathname);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 async function serveStatic(req, res, url) {
-  const reqPath = url.pathname === '/' ? '/index.html' : url.pathname;
+  const reqPath = isAppAddress(url.pathname) ? '/index.html' : url.pathname;
   let filePath = safeJoin(DIST, reqPath);
   if (!filePath) {
     await sendApp(req, res, 403, 'text/plain; charset=utf-8', 'Forbidden');
     return;
   }
 
+  let st;
   try {
-    let st = await fs.stat(filePath);
+    st = await fs.stat(filePath);
     if (st.isDirectory()) {
       filePath = path.join(DIST, 'index.html');
       st = await fs.stat(filePath);
@@ -128,7 +130,7 @@ async function serveStatic(req, res, url) {
     }
     filePath = path.join(DIST, 'index.html');
     try {
-      await fs.stat(filePath);
+      st = await fs.stat(filePath);
     } catch {
       await sendApp(req, res, 404, 'text/plain; charset=utf-8', 'Not found');
       return;
@@ -137,13 +139,20 @@ async function serveStatic(req, res, url) {
 
   const ext = path.extname(filePath).toLowerCase();
   const type = MIME[ext] || 'application/octet-stream';
-  const body = await fs.readFile(filePath);
   const headers = {};
-  if (url.pathname.startsWith('/assets/')) {
-    headers['Cache-Control'] = 'public, max-age=31536000, immutable';
-  } else if (isStaticAssetPath(url.pathname)) {
-    headers['Cache-Control'] = 'public, max-age=86400';
+  // Pages stay "no-cache", also when one answers an unknown address under /assets/.
+  if (ext !== '.html') {
+    if (reqPath.startsWith('/assets/')) {
+      headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+    } else if (isStaticAssetPath(reqPath)) {
+      headers['Cache-Control'] = 'public, max-age=86400';
+    }
   }
+
+  const compressible = COMPRESSIBLE_TYPES.has(type) && st.size >= MIN_COMPRESS_BYTES;
+  const encoding = compressible && ['br', 'gzip'].find(name => acceptsEncoding(req, name));
+  if (encoding) headers['Content-Encoding'] = encoding;
+  const body = encoding ? await compressedFile(filePath, st.mtimeMs, encoding) : await fs.readFile(filePath);
   await sendApp(req, res, 200, type, body, headers);
 }
 
@@ -177,5 +186,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`StreamZone listening on :${PORT} (dist=${DIST}, embed proxy on)`);
+  // PORT=0 takes any free port, so report the one in use.
+  console.log(`StreamZone listening on :${server.address().port} (dist=${DIST}, embed proxy on)`);
 });

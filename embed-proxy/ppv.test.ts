@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { __test, isPpvEmbedUrl, resolvePpvEmbed, tryHandlePpvRequest } from './ppv.mjs';
 
@@ -117,6 +118,20 @@ describe('ppv routes', () => {
     const ids = JSON.parse(res.body).map((s: { id: string }) => s.id);
     expect(ids.slice(0, 3)).toEqual(['24-7', 'football', 'basketball']);
     expect(ids).toEqual(expect.arrayContaining(['american-football', 'wrestling']));
+  });
+
+  it('has sent the gzipped answer by the time it resolves', async () => {
+    const res = { statusCode: 0, body: '' as string | Buffer, setHeader() {}, end(b: Buffer) { this.body = b; } };
+    await tryHandlePpvRequest({ url: '/api/ppv/sports', headers: { 'accept-encoding': 'gzip, br' } } as never, res as never);
+    expect(JSON.parse(gunzipSync(res.body).toString())[0].id).toBe('24-7');
+  });
+
+  it('answers unknown paths and provider outages with a JSON error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+    const unknown = (await call('/api/ppv/nope')).res;
+    expect([unknown.statusCode, JSON.parse(unknown.body)]).toEqual([404, { error: 'Not found' }]);
+    const outage = (await call('/api/ppv/matches')).res;
+    expect([outage.statusCode, JSON.parse(outage.body)]).toEqual([502, { error: 'PPV HTTP 503' }]);
   });
 
   it('shares one upstream fetch between matches and stream lookups', async () => {

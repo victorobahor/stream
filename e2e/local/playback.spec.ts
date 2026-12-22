@@ -174,3 +174,38 @@ test('an empty fallback catalog preserves all selected matches for retry', async
   await expect(page.locator('.mv-slot-title')).toHaveCount(4);
   await expect(page.locator('.mv-slot.empty')).toHaveCount(0);
 });
+
+test('the screen with the sound keeps it when its stream changes', async ({ page }) => {
+  await fixtures(page);
+  await page.locator('[data-action="showMultiview"]').first().click();
+  await page.locator('#multiview-match-list button', { hasText: 'Load Stream' }).first().click();
+  const isPlaying = async () => (await health(page)).some(v => v.time > 1 && !v.paused);
+  await expect.poll(isPlaying).toBe(true);
+  const sound = page.getByRole('button', { name: 'Sound', pressed: true });
+  await page.getByRole('button', { name: 'Sound' }).click();
+  await expect(sound).toBeVisible();
+
+  await page.locator('.mv-slot').first().locator('select').first().selectOption('ppv');
+  await expect(page.getByText('Opening stream…')).toBeVisible();
+  await expect.poll(isPlaying).toBe(true);
+  await expect(sound).toBeVisible();
+  expect(await page.locator('.mv-video').evaluate(v => (v as HTMLVideoElement).muted)).toBe(false);
+});
+
+test('a match opened from a link asks for a click when the browser wants one before it plays sound', async ({ page }) => {
+  // Browsers do, but to this one every look a test takes at the page counts as a click.
+  await page.addInitScript(() => {
+    let clicked = false;
+    addEventListener('click', () => { clicked = true; }, { capture: true });
+    const { play } = HTMLMediaElement.prototype;
+    HTMLMediaElement.prototype.play = function () {
+      return clicked || this.muted ? play.call(this) : Promise.reject(new DOMException('Not yet', 'NotAllowedError'));
+    };
+  });
+  await fixtures(page);
+  await page.goto('/watch/match-0');
+  await expect(page.locator('#player-placeholder')).toContainText('Ready to play');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('#player-placeholder')).toBeHidden();
+  await expect.poll(() => page.locator('#stream-video').evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(1);
+});

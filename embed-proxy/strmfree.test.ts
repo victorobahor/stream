@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
-import { __test, resolveStrmfreePlaylist, isStrmfreeEmbedUrl } from './strmfree.mjs';
+import { gunzipSync } from 'node:zlib';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { __test, resolveStrmfreePlaylist, isStrmfreeEmbedUrl, tryHandleStrmfreeRequest } from './strmfree.mjs';
 import { isAllowedMediaHost } from './hlsNative.mjs';
 
 const { normalizeStream, normalizeStreamList, normalizeSources, enrichLiveStatus, parseEmbedPage, playlistPathFor, mapCategory } = __test;
@@ -253,5 +254,44 @@ describe('StreamFree playlist resolution', () => {
     expect(isAllowedMediaHost('cdn1.strmfree.st')).toBe(true);
     expect(isAllowedMediaHost('strmfree.st.evil.example')).toBe(false);
     expect(isAllowedMediaHost('evilstrmfree.st')).toBe(false);
+  });
+});
+
+describe('StreamFree routes', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function call(url: string, headers?: Record<string, string>) {
+    const res = { statusCode: 0, body: '' as string | Buffer, setHeader() {}, end(b: string | Buffer) { this.body = b; } };
+    const handled = await tryHandleStrmfreeRequest({ url, headers } as never, res as never);
+    return { handled, status: res.statusCode, body: res.body };
+  }
+
+  it('has sent the gzipped match list by the time it resolves', async () => {
+    const streams = Array.from({ length: 5 }, (_, i) => ({
+      name: `Home ${i} vs Away ${i}`, category: 'soccer', stream_key: `match-${i}`, live_sources: [],
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ streams }))));
+    const { status, body } = await call('/api/strmfree/matches', { 'accept-encoding': 'gzip' });
+    expect(status).toBe(200);
+    expect(JSON.parse(gunzipSync(body).toString()).map((m: { id: string }) => m.id))
+      .toEqual(['match-0', 'match-1', 'match-2', 'match-3', 'match-4']);
+  });
+
+  it('lists the streams of a match, and none for a match the provider does not know', async () => {
+    const url = 'https://strmfree.st/embed/soccer/known1080p';
+    vi.stubGlobal('fetch', vi.fn(async (input: URL) => input.pathname.endsWith('/known')
+      ? new Response(JSON.stringify({ stream_key: 'known', sources: [{ quality: 'FHD', url }] }))
+      : new Response('', { status: 404 })));
+    const known = await call('/api/strmfree/stream/known');
+    expect(JSON.parse(String(known.body))).toMatchObject([{ id: 'known-1', embedUrl: url }]);
+    expect(await call('/api/strmfree/stream/unknown')).toEqual({ handled: true, status: 200, body: '[]' });
+  });
+
+  it('answers bad requests and provider outages with a JSON error, and leaves other paths alone', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+    expect(await call('/api/strmfree/nope')).toMatchObject({ status: 404, body: '{"error":"Not found"}' });
+    expect(await call('/api/strmfree/stream/a%2Fb')).toMatchObject({ status: 400, body: '{"error":"Bad stream key"}' });
+    expect(await call('/api/strmfree/stream/any')).toMatchObject({ status: 502, body: '{"error":"StreamFree HTTP 503"}' });
+    expect(await call('/api/ppv/matches')).toEqual({ handled: false, status: 0, body: '' });
   });
 });

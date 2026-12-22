@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "StreamZone",
+  "short_name": "StreamZone",
+  "description": "Watch live sports streams for football, basketball, tennis, and more — free, no signup required.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#080c14",
+  "theme_color": "#080c14",
+  "categories": ["sports", "entertainment"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Today", "url": "/today" },
+    { "name": "Multi View", "url": "/multi-view" }
+  ]
+}

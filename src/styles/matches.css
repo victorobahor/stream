@@ -1,0 +1,466 @@
+/* ── List header ── */
+
+.list-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  padding-block: var(--space-5) var(--space-3);
+
+  & h1 {
+    font-size: var(--text-xl);
+  }
+}
+
+.list-count,
+.list-stale {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.list-stale {
+  color: var(--text-2);
+
+  & button {
+    min-block-size: var(--target);
+    margin-block: -0.5rem;
+    padding-inline: 0.25rem;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: none;
+    color: var(--accent-text);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+
+.list-layout {
+  display: grid;
+  gap: var(--space-6);
+  padding-block-start: var(--space-5);
+}
+
+.list-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+
+/* Wide screens keep the schedule beside the matches. */
+@media (width >= 68rem) {
+  .list-layout:has(> .schedule:not(.hidden)) {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    column-gap: var(--space-6);
+  }
+}
+
+/* ── Sections ── */
+
+#matches-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
+.match-section {
+  container: section / inline-size;
+}
+
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+
+  & h2 {
+    font-size: var(--text-lg);
+  }
+
+  & > span {
+    color: var(--text-3);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* "See all" channels: only useful where they are cut to one row, below. */
+  & > .text-link {
+    display: none;
+    flex: none;
+    margin-block: -0.5rem;
+    margin-inline-start: auto;
+  }
+}
+
+/* ── Cards: artwork first, details underneath ── */
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-5) var(--space-4);
+}
+
+.card-grid-channels {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-4);
+}
+
+/* A quiet day: one or two live matches get larger pictures, not an empty row. */
+[data-kind="live"] > .card-grid-events:not(:has(> :nth-child(3))) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+}
+
+.match-card {
+  position: relative;
+  display: grid;
+  grid-template: auto auto 1fr / minmax(0, 1fr);
+  row-gap: 0.1875rem;
+  block-size: 100%;
+}
+
+/* The details come first for screen readers, the artwork first for the eye. */
+.card-art {
+  grid-row: 1;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  margin-block-end: 0.4375rem;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: var(--surface-1);
+
+  & img.card-poster {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  /* A hairline keeps dark artwork from melting into the page. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid rgb(255 255 255 / 0.09);
+    border-radius: inherit;
+  }
+}
+
+/* No artwork: show the team crests, or the sport. */
+.card-crests {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12%;
+  block-size: 100%;
+  background: var(--surface-2);
+  font-size: 2rem;
+
+  & img {
+    inline-size: auto;
+    block-size: 45%;
+    max-inline-size: 30%;
+    object-fit: contain;
+  }
+}
+
+.card-title {
+  grid-row: 2;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-wrap: pretty;
+
+  /* The whole card is the link, the badge on its picture included. */
+  & a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: var(--radius-m);
+  }
+
+  & a:focus-visible {
+    outline: none;
+
+    &::after {
+      outline: 2px solid var(--focus);
+      outline-offset: 3px;
+    }
+  }
+}
+
+.card-meta {
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  /* Keep the lines together in a card stretched by a taller neighbour. */
+  align-content: start;
+  gap: 0 0.625rem;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.epl-badge,
+.popular-badge {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.source-label {
+  white-space: nowrap;
+}
+
+.card-chip {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+}
+
+.match-card.is-past .card-art {
+  opacity: 0.55;
+}
+
+@media (hover: hover) {
+  .match-card:hover .card-title a {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .card-poster {
+    transition: scale var(--medium) var(--ease);
+  }
+
+  .match-card:hover .card-poster {
+    scale: 1.03;
+  }
+}
+
+/* Little room: matches become rows, so a phone shows several at a glance. */
+@container section (inline-size < 36rem) {
+  .match-section > .card-grid-events,
+  [data-kind="live"] > .card-grid-events:not(:has(> :nth-child(3))) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+
+    & .match-card {
+      grid-template: auto 1fr / min(9rem, 40%) minmax(0, 1fr);
+      column-gap: var(--space-3);
+      align-items: start;
+    }
+
+    & .card-art {
+      grid-row: 1 / span 2;
+      margin: 0;
+    }
+
+    & .card-title {
+      grid-row: 1;
+      grid-column: 2;
+    }
+
+    & .card-meta {
+      grid-row: 2;
+      grid-column: 2;
+    }
+
+    /* Tucked into the corner, clear of the team crests. */
+    & .card-chip {
+      inset-block-start: 0;
+      inset-inline-start: 0;
+      padding: 0.125rem 0.375rem;
+      border-radius: var(--radius-m) 0 var(--radius-s) 0;
+      font-size: 0.6875rem;
+    }
+  }
+
+  .card-grid-channels {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+    gap: var(--space-4) var(--space-3);
+  }
+}
+
+/* Live on small screens: the channels are one row to swipe, so "Up next" stays in view below. */
+@media (width < 68rem) {
+  .is-shelf {
+    & .text-link {
+      display: inline-flex;
+    }
+
+    & > .card-grid-channels {
+      grid-template-columns: none;
+      grid-auto-flow: column;
+      /* The card cut off at the edge shows that there are more. */
+      grid-auto-columns: clamp(8rem, 40%, 10.5rem);
+      /* Out to the edges of the screen, with room for focus rings. */
+      margin: -0.375rem calc(-1 * var(--gutter)) 0;
+      padding: 0.375rem var(--gutter);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-padding-inline: var(--gutter);
+      scrollbar-width: thin;
+    }
+  }
+}
+
+.show-more {
+  justify-self: center;
+  min-inline-size: min(100%, 18rem);
+}
+
+/* ── Nothing live: say what is next ── */
+
+.next-match {
+  display: grid;
+  gap: 0.125rem;
+  margin-block-start: var(--space-2);
+
+  & strong {
+    color: var(--text);
+    font-size: var(--text-lg);
+    line-height: 1.3;
+  }
+
+  & span {
+    color: var(--text-2);
+  }
+}
+
+@media (width >= 48rem) {
+  #empty-state:has(.next-art) {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 20rem);
+    column-gap: var(--space-6);
+    align-items: center;
+  }
+}
+
+.next-details {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.next-art {
+  aspect-ratio: 16 / 9;
+  inline-size: 100%;
+  border-radius: var(--radius-m);
+  object-fit: cover;
+
+  @media (width < 48rem) {
+    display: none;
+  }
+}
+
+/* ── Schedule: compact rows of what is coming ── */
+
+.schedule {
+  min-inline-size: 0;
+
+  & h2 {
+    font-size: var(--text-lg);
+    margin-block-end: var(--space-1);
+  }
+}
+
+.schedule-list li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.schedule-row {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  column-gap: var(--space-3);
+  padding-block: 0.6875rem;
+  border-radius: var(--radius-s);
+
+  @media (hover: hover) {
+    &:hover .row-title {
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 0.2em;
+    }
+  }
+}
+
+.row-when {
+  display: grid;
+  align-content: start;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+
+  & small {
+    color: var(--text-3);
+    font-size: var(--text-xs);
+    font-weight: 500;
+  }
+}
+
+.row-title {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.row-meta {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}
+
+/* ── Loading placeholders, shaped like the cards they stand in for ── */
+
+.skeleton-card {
+  display: grid;
+  gap: 0.625rem;
+
+  &::before {
+    content: "";
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius-m);
+    background: var(--surface-2);
+  }
+
+  &::after {
+    content: "";
+    block-size: 0.875rem;
+    inline-size: 72%;
+    border-radius: var(--radius-s);
+    background: var(--surface-2);
+  }
+}
+
+@media (width < 48rem) {
+  .skeleton {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+
+    & .skeleton-card {
+      grid-template-columns: min(9rem, 40%) minmax(0, 1fr);
+      column-gap: var(--space-3);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: pulse 0.9s ease-in-out infinite alternate;
+  }
+}
+
+@media (forced-colors: active) {
+  .skeleton-card::before,
+  .skeleton-card::after {
+    border: 1px solid GrayText;
+  }
+}

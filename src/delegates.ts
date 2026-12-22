@@ -1,15 +1,15 @@
 import type { MultiviewLayout } from './types';
-import { state } from './state';
-import { filterCategory, filterSport, handleSearch } from './filters';
-import { showHome, retryLoad, toggleMobileMenu, closeMobileMenu, setActiveNav } from './ui';
 import { debounce, log } from './helpers';
+import { currentListRoute, retryLoad, searchAsTyped, showMore, submitSearch } from './home';
+import { backTo } from './router';
+import { currentView } from './views';
 
-type ActionHandler = (target: HTMLElement, value?: string) => void;
+type ActionHandler = (value?: string) => void;
 
 const VALID_LAYOUTS: readonly MultiviewLayout[] = ['1x2', '2x2'];
 
-// Multiview is a separate chunk; importing it on demand keeps it off the
-// critical path for visitors who only ever use the home and player views.
+// Multi View is a separate chunk; importing it on demand keeps it off the
+// critical path for visitors who only ever use the lists and the player.
 function withGrid(run: (mod: typeof import('./multiview/grid')) => void): void {
   import('./multiview/grid').then(run).catch(err => log('error', 'Failed to load multiview:', err));
 }
@@ -20,21 +20,14 @@ function withModal(run: (mod: typeof import('./multiview/modal')) => void): void
   import('./multiview/modal').then(run).catch(err => log('error', 'Failed to load stream picker:', err));
 }
 
+/** Buttons marked `data-action`. Links need no entry here: the router follows their address. */
 const ACTION_MAP: Record<string, ActionHandler> = {
-  filterCategory: (_, value) => {
-    if (value) filterCategory(value);
-  },
-  showHome: () => showHome(),
-  showMultiview: () => withGrid(m => m.showMultiview()),
-  toggleMobileMenu: () => toggleMobileMenu(),
-  closeMobileMenu: () => closeMobileMenu(),
-  retryLoad: () => retryLoad(),
-  filterSport: (_, value) => {
-    if (value) filterSport(value);
-  },
-  changeMultiviewLayout: (_, value) => {
-    if (!value) return;
-    if (!(VALID_LAYOUTS as readonly string[]).includes(value)) {
+  skipToContent: () => document.getElementById('main-content')?.focus(),
+  retryLoad: () => void retryLoad(),
+  reloadPage: () => location.reload(),
+  showMore: () => showMore(),
+  changeMultiviewLayout: value => {
+    if (!(VALID_LAYOUTS as readonly string[]).includes(value ?? '')) {
       log('warn', `Ignoring unknown multiview layout "${value}"`);
       return;
     }
@@ -43,28 +36,50 @@ const ACTION_MAP: Record<string, ActionHandler> = {
   clearAllMultiviewSlots: () => withSlots(m => m.clearAllMultiviewSlots()),
   fullscreenMultiviewGrid: () => withSlots(m => m.fullscreenMultiviewGrid()),
   toggleMultiviewSidebar: () => withSlots(m => m.toggleMultiviewSidebar()),
-  closeMvModal: () => withModal(m => m.closeMvModal()),
-  showMvModalMatchesView: () => withModal(m => m.showMvModalMatchesView()),
+  retryMatches: () => withGrid(m => void m.retryMatches()),
+  closeMvModal: () => document.querySelector<HTMLDialogElement>('dialog[open]')?.close(),
 };
 
-const SEARCH_HANDLERS: Record<string, (query: string) => void> = {
-  'search-input': debounce(handleSearch, 300),
-  // Both multiview inputs only exist once the chunk that renders them is loaded.
-  'multiview-search': debounce((query: string) => {
+const SEARCH_DELAY_MS = 200;
+
+/** Reads the field when it runs, so typing just before changing page is not applied to the new one. */
+function onType(run: (query: string) => void): (input: HTMLInputElement) => void {
+  return debounce((input: HTMLInputElement) => run(input.value), SEARCH_DELAY_MS);
+}
+
+const SEARCH_HANDLERS: Record<string, (input: HTMLInputElement) => void> = {
+  'search-input': onType(searchAsTyped),
+  'multiview-search': onType(query => {
     import('./multiview/sidebar')
       .then(m => m.handleMultiviewSearch(query))
       .catch(err => log('error', 'Failed to search multiview matches:', err));
-  }, 300),
-  'mv-modal-search': debounce((query: string) => {
-    withModal(m => m.filterMvModalMatches(query));
-  }, 300),
+  }),
+  'mv-modal-search': onType(query => withModal(m => m.filterMvModalMatches(query))),
 };
 
-/** Typing in a text field should not be captured by the `/` hotkey. */
-function isTextEntryTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true;
+/** Keys pressed while typing or choosing an option belong to that control. */
+function isFormControl(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
+}
+
+/** The search field for what is on screen: the open dialog's, Multi View's, or the header's. */
+function focusSearch(): boolean {
+  const ids = document.querySelector('dialog[open]')
+    ? ['mv-modal-search']
+    : [...(currentView() === 'multiview' ? ['multiview-search'] : []), 'search-input'];
+  const input = ids.map(id => document.getElementById(id)).find(node => node?.getClientRects().length);
+  input?.focus();
+  return !!input;
+}
+
+function handleKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isFormControl(e.target)) return;
+  if (e.key === '/') {
+    if (focusSearch()) e.preventDefault();
+    return;
+  }
+  const isBusy = document.fullscreenElement || document.querySelector('dialog[open]');
+  if (e.key === 'Escape' && currentView() === 'player' && !isBusy) backTo(currentListRoute());
 }
 
 let delegatesAttached = false;
@@ -74,83 +89,32 @@ export function attachGlobalDelegates(): void {
   if (delegatesAttached) return;
   delegatesAttached = true;
 
-  // Click delegation for all data-action elements
   document.addEventListener('click', e => {
-    const target = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
-    if (!target) return;
-
-    const action = target.dataset.action!;
-    const value = target.dataset.value;
-
-    // Also handle nav links that set active state
-    if (target.classList.contains('nav-link') || target.closest('.nav-link')) {
-      const navLink = target.classList.contains('nav-link') ? target : target.closest('.nav-link') as HTMLElement;
-      setActiveNav(navLink);
-    }
-
-    if (action === 'setActiveNav') {
-      setActiveNav(target);
-      return;
-    }
-
-    if (action === 'filterCategory' && value) {
-      if (
-        target.classList.contains('nav-link') ||
-        target.classList.contains('category-chip') ||
-        target.closest('.mobile-nav')
-      ) {
-        closeMobileMenu();
-      }
-    }
-
-    if (action === 'showMultiview') {
-      if (target.closest('.mobile-nav')) {
-        closeMobileMenu();
-      }
-    }
-
-    const handler = ACTION_MAP[action];
-    if (handler) {
-      e.preventDefault();
-      handler(target, value);
-    }
+    const target = (e.target as Element).closest<HTMLElement>('[data-action]');
+    const handler = target && ACTION_MAP[target.dataset.action ?? ''];
+    if (!handler) return;
+    e.preventDefault();
+    handler(target.dataset.value);
   });
 
-  // Input delegation
   document.addEventListener('input', e => {
-    const target = e.target as HTMLInputElement;
-    SEARCH_HANDLERS[target.id]?.(target.value);
+    const input = e.target as HTMLInputElement;
+    SEARCH_HANDLERS[input.id]?.(input);
   });
 
-  // Keyboard: Escape to close modal or go home, / to search
-  document.addEventListener('keydown', e => {
-    if (e.key === '/' && !isTextEntryTarget(e.target)) {
-      e.preventDefault();
-      const modal = document.getElementById('mv-modal');
-      const isModalOpen = modal && !modal.classList.contains('hidden');
-      const isMultiviewOpen = document.body.classList.contains('multiview-active');
-
-      let targetInputId = 'search-input';
-      if (isModalOpen) {
-        targetInputId = 'mv-modal-search';
-      } else if (isMultiviewOpen) {
-        targetInputId = 'multiview-search';
-      }
-
-      const searchInput = document.getElementById(targetInputId);
-      if (searchInput) {
-        searchInput.focus();
-        if (!isModalOpen) {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-      }
-    } else if (e.key === 'Escape') {
-      const modal = document.getElementById('mv-modal');
-      if (modal && !modal.classList.contains('hidden')) {
-        withModal(m => m.closeMvModal());
-      } else if (state.currentMatch) {
-        showHome();
-      }
-    }
+  document.getElementById('search-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    const input = document.getElementById('search-input') as HTMLInputElement;
+    submitSearch(input.value);
+    // Put the on-screen keyboard away so the results are visible.
+    if (matchMedia('(pointer: coarse)').matches) input.blur();
   });
+
+  document.addEventListener('keydown', handleKeydown);
+
+  // Fetch Multi View when someone is about to open it, so it appears at once.
+  const link = document.getElementById('nav-multiview');
+  for (const type of ['pointerenter', 'focus'] as const) {
+    link?.addEventListener(type, () => withGrid(() => {}), { once: true });
+  }
 }

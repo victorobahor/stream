@@ -1,6 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { e2eReachable, gotoHome, waitForHomeReady } from './helpers';
 
+// Recording the screen takes the same processor time as the four videos whose smoothness is measured here.
+test.use({ video: 'off' });
+
 async function readSlots(page: Page) {
   return page.locator('.mv-slot').evaluateAll(slots => slots.map(slot => {
     const video = slot.querySelector('video');
@@ -42,9 +45,10 @@ test('four native streams keep advancing with no ad frames', async ({ page, cont
   }
   for (const i of [1, 3]) {
     const source = page.locator('.mv-slot').nth(i).locator('select').first();
-    await expect(source).toBeVisible();
+    // Attached rather than visible: with one provider there is nothing to choose, so no menu.
+    await expect(source.locator('option').first()).toBeAttached();
     // Exercise PPV alongside StreamFree whenever a card carries both.
-    if (await source.locator('option[value="ppv"]').count()) await source.selectOption('ppv');
+    if (await source.isVisible() && await source.locator('option[value="ppv"]').count()) await source.selectOption('ppv');
   }
   await expect.poll(async () => (await readSlots(page)).filter(s => !s.paused && s.currentTime > 1).length,
     { timeout: 150_000, message: 'All four native panes must actually play' }).toBe(4);

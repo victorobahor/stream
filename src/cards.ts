@@ -1,263 +1,149 @@
 import type { APIMatch } from './types';
-import { el, bindListDelegation, setHostImage } from './helpers';
-import { formatSportLabel, getSportEmoji, isMatchLive, isInLiveWindow, isEPLMatch, getPosterUrl, formatDate } from './format';
-import { getMatchById } from './api';
+import { h } from './dom';
+import { setHostImage } from './helpers';
+import { formatCountdown, formatDayTime, formatShortDay, formatSportLabel, formatTime, getPosterUrl, getSportEmoji, isEPLMatch, matchTitle } from './format';
+import { CHANNELS_SPORT, matchStatus } from './schedule';
+import { watchHref } from './router';
 
-// ── Icon templates ──
-// Parsed once at module load instead of once per icon per card.
-
-function iconTemplate(markup: string): HTMLTemplateElement {
-  const tmpl = document.createElement('template');
-  tmpl.innerHTML = markup;
-  return tmpl;
+/** "⚽ Football", with the emoji kept away from screen readers. */
+export function sportLabel(category: string, className = 'sport-label'): HTMLElement {
+  return h('span', { class: className },
+    h('span', { 'aria-hidden': 'true' }, getSportEmoji(category)), ` ${formatSportLabel(category)}`);
 }
 
-const CLOCK_ICON = iconTemplate(
-  '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
-);
-const PLAY_ICON = iconTemplate(
-  '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21"/></svg>'
-);
-
-function icon(tmpl: HTMLTemplateElement): Node {
-  return tmpl.content.cloneNode(true);
+/** Both teams as separate elements, so long names wrap between them first. */
+export function titleContent(match: APIMatch): Node[] {
+  const { home, away } = match.teams ?? {};
+  if (!home?.name || !away?.name) return [document.createTextNode(matchTitle(match))];
+  const team = (name: string) => h('span', { class: 'team' }, h('span', { class: 'team-name' }, name));
+  return [team(home.name), document.createTextNode(' vs '), team(away.name)];
 }
 
-// ── Main card builder ──
+// ── Artwork ──
 
-export function buildMatchCard(match: APIMatch): HTMLElement {
-  const hasTeams = !!(match.teams && (match.teams.home || match.teams.away));
-  const live = isMatchLive(match);
-  const isEPL = isEPLMatch(match);
-  const sportEmoji = getSportEmoji(match.category);
-  const posterUrl = getPosterUrl(match);
-  const srcCount = (match.sources || []).length;
-  const offline = match.status === 'offline';
-  const staleChannel = !hasTeams && !!match.date && !isInLiveWindow(match.date);
-  const timestamp =
-    match.category === '24-7'
-      ? '24/7'
-      : offline && staleChannel
-        ? 'Offline'
-        : match.date && !(match.status === 'inprogress' && !isInLiveWindow(match.date))
-          ? formatDate(match.date, { offline })
-          : live
-            ? '🔴 Live now'
-            : '';
-
-  const card = document.createElement('article');
-  card.className = `match-card${posterUrl ? ' has-poster' : ''}`;
-  card.dataset.id = match.id || '';
-  const homeName = match.teams?.home?.name;
-  const awayName = match.teams?.away?.name;
-  const watchLabel =
-    homeName && awayName
-      ? `Watch ${homeName} vs ${awayName}`
-      : `Watch ${match.title || 'match'}`;
-
-  if (posterUrl) {
-    // An <img> rather than a CSS background so posters below the fold are
-    // actually deferred — background-image is never lazy.
-    const poster = document.createElement('img');
-    poster.className = 'card-poster';
-    poster.src = posterUrl;
-    poster.alt = '';
-    poster.loading = 'lazy';
-    poster.decoding = 'async';
-    poster.setAttribute('aria-hidden', 'true');
-    poster.onerror = () => {
-      // Drop the poster styling along with the broken image.
-      card.classList.remove('has-poster');
-      poster.remove();
-    };
-    card.appendChild(poster);
+/** Stand-in when a match has no artwork, or its artwork fails to load. */
+function crests(match: APIMatch): HTMLElement {
+  const box = h('div', { class: 'card-crests', 'aria-hidden': 'true' });
+  const badges = [match.teams?.home?.badge, match.teams?.away?.badge].filter((url): url is string => !!url);
+  const showEmoji = () => box.replaceChildren(getSportEmoji(match.category));
+  if (badges.length === 0) showEmoji();
+  for (const url of badges) {
+    const img = h('img', { alt: '', width: 96, height: 96, loading: 'lazy', decoding: 'async' });
+    box.append(img);
+    setHostImage(img, url, () => {
+      img.remove();
+      if (!box.querySelector('img')) showEmoji();
+    });
   }
+  return box;
+}
 
-  const sportTag = document.createElement('div');
-  sportTag.className = 'card-sport-tag';
-  const sportLabel = document.createElement('span');
-  sportLabel.className = 'sport-label';
-  sportLabel.textContent = `${sportEmoji} ${formatSportLabel(match.category || 'Sport')}`;
-  sportTag.appendChild(sportLabel);
+export interface CardOptions {
+  now: number;
+  /** Load the artwork straight away: it is on the first screen. */
+  eager?: boolean;
+  /** The very first artwork, which decides how fast the page feels. */
+  priority?: boolean;
+  /** Name the day on the card, for lists without day headings. */
+  withDay?: boolean;
+}
 
-  if (live || match.popular || isEPL) {
-    const badges = document.createElement('div');
-    badges.className = 'card-badges';
-    if (live) {
-      const liveBadge = document.createElement('span');
-      liveBadge.className = 'live-badge';
-      liveBadge.textContent = 'LIVE';
-      badges.appendChild(liveBadge);
-    }
-    if (match.popular) {
-      const popBadge = document.createElement('span');
-      popBadge.className = 'popular-badge';
-      popBadge.textContent = '🔥 Hot';
-      badges.appendChild(popBadge);
-    }
-    if (isEPL) {
-      const eplBadge = document.createElement('span');
-      eplBadge.className = 'epl-badge';
-      eplBadge.textContent = '🏴󠁧󠁢󠁥󠁮󠁧󠁿 EPL';
-      badges.appendChild(eplBadge);
-    }
-    sportTag.appendChild(badges);
+function artwork(match: APIMatch, options: CardOptions): HTMLElement {
+  const art = h('div', { class: 'card-art' });
+  const url = getPosterUrl(match);
+  if (!url) {
+    art.append(crests(match));
+    return art;
   }
-  card.appendChild(sportTag);
+  const img = h('img', {
+    class: 'card-poster',
+    alt: '',
+    width: 320,
+    height: 180,
+    decoding: 'async',
+    loading: options.eager ? 'eager' : 'lazy',
+    fetchpriority: options.priority ? 'high' : null,
+  });
+  setHostImage(img, url, () => img.replaceWith(crests(match)));
+  art.append(img);
+  return art;
+}
 
-  if (!hasTeams) {
-    const title = document.createElement('div');
-    title.className = 'card-title';
-    title.textContent = match.title || 'Match';
-    card.appendChild(title);
+// ── Cards ──
+
+function cardMeta(match: APIMatch, isChannelCard: boolean): HTMLElement {
+  const meta = h('p', { class: 'card-meta' });
+  // Under a "24/7 channels" heading the sport would only repeat it.
+  const hideSport = isChannelCard && match.category === CHANNELS_SPORT;
+  meta.append(sportLabel(match.category || 'Sport', hideSport ? 'sport-label visually-hidden' : 'sport-label'));
+  if (isEPLMatch(match)) meta.append(h('span', { class: 'epl-badge' }, 'Premier League'));
+  else if (match.league && !isChannelCard) meta.append(h('span', {}, match.league));
+  if (match.popular) meta.append(h('span', { class: 'popular-badge' }, 'Popular'));
+  // Worth knowing only when there is a second provider to fall back on.
+  if (match.sources.length > 1) meta.append(h('span', { class: 'source-label' }, `${match.sources.length} sources`));
+  return meta;
+}
+
+const artworkKeys = new WeakMap<HTMLElement, string>();
+
+/**
+ * Build a match card, or bring an existing one up to date. Only the parts that
+ * changed are replaced, so a refresh never reloads artwork or drops focus.
+ */
+export function renderMatchCard(match: APIMatch, options: CardOptions, existing?: HTMLElement): HTMLElement {
+  const status = matchStatus(match, options.now);
+  const isChannelCard = status.kind === 'channel' || status.kind === 'off-air';
+
+  const card = existing ?? h('article', {});
+  card.className = `match-card${status.kind === 'past' || status.kind === 'off-air' ? ' is-past' : ''}`;
+  card.dataset.id = match.id;
+
+  const title = h('h3', { class: 'card-title' }, h('a', { href: watchHref(match.id) }, ...titleContent(match)));
+  const meta = cardMeta(match, isChannelCard);
+  const label = options.withDay && status.kind === 'upcoming' ? formatDayTime(match.date, options.now) : status.label;
+  const chip = h('span', { class: `chip card-chip${chipModifier(status.kind)}` }, label);
+
+  if (!existing) {
+    card.append(title, meta, chip, artwork(match, options));
   } else {
-    const teams = document.createElement('div');
-    teams.className = 'card-teams';
-
-    const buildTeam = (teamData: { name?: string | null; badge?: string | null; }, isHome: boolean) => {
-      const team = document.createElement('div');
-      team.className = 'team';
-      const wrap = document.createElement('div');
-      wrap.className = 'team-badge-wrap';
-
-      const placeholder = document.createElement('span');
-      placeholder.className = 'team-badge-placeholder';
-      placeholder.textContent = sportEmoji;
-
-      if (teamData.badge) {
-        const img = document.createElement('img');
-        img.alt = '';
-        img.loading = 'lazy';
-        img.decoding = 'async';
-        placeholder.style.display = 'none';
-        setHostImage(img, teamData.badge, () => {
-          img.style.display = 'none';
-          placeholder.style.display = 'flex';
-        });
-        wrap.appendChild(img);
-      }
-
-      wrap.appendChild(placeholder);
-
-      const name = document.createElement('span');
-      name.className = `team-name ${isHome ? 'home-name' : 'away-name'}`;
-      name.textContent = teamData.name || (isHome ? 'Home' : 'Away');
-
-      team.appendChild(wrap);
-      team.appendChild(name);
-      return team;
-    };
-
-    teams.appendChild(buildTeam(match.teams!.home || {}, true));
-    const vsWrap = document.createElement('span');
-    vsWrap.className = 'vs-wrap';
-    const vs = document.createElement('span');
-    vs.className = 'vs-separator';
-    vs.setAttribute('aria-hidden', 'true');
-    vs.textContent = 'VS';
-    const vsSr = document.createElement('span');
-    vsSr.className = 'sr-only';
-    vsSr.textContent = ' vs ';
-    vsWrap.append(vs, vsSr);
-    teams.appendChild(vsWrap);
-    const away = buildTeam(match.teams!.away || {}, false);
-    away.classList.add('away-team');
-    teams.appendChild(away);
-
-    card.appendChild(teams);
+    const [oldTitle, oldMeta, oldChip, oldArt] = card.children;
+    for (const [before, after] of [[oldTitle, title], [oldMeta, meta], [oldChip, chip]]) {
+      if (!before.isEqualNode(after)) before.replaceWith(after);
+    }
+    if (artworkKeys.get(card) !== artworkKey(match)) oldArt.replaceWith(artwork(match, options));
   }
-
-  const footer = document.createElement('div');
-  footer.className = 'card-footer';
-
-  if (timestamp) {
-    const cardTime = document.createElement('span');
-    cardTime.className = 'card-time';
-    cardTime.appendChild(icon(CLOCK_ICON));
-    const timeText = document.createElement('span');
-    timeText.className = 'time-text';
-    timeText.textContent = timestamp;
-    cardTime.appendChild(timeText);
-    footer.appendChild(cardTime);
-  }
-
-  const sourcesWrap = document.createElement('div');
-  sourcesWrap.className = 'card-sources-wrap';
-
-  const sourcesDiv = document.createElement('div');
-  sourcesDiv.className = 'card-sources';
-  sourcesDiv.setAttribute('aria-hidden', 'true');
-  sourcesDiv.title = `${srcCount} source${srcCount !== 1 ? 's' : ''}`;
-  for (let i = 0; i < Math.min(srcCount, 5); i++) {
-    const dot = document.createElement('span');
-    dot.className = 'source-dot';
-    sourcesDiv.appendChild(dot);
-  }
-  sourcesWrap.appendChild(sourcesDiv);
-
-  const srcLabel = document.createElement('span');
-  srcLabel.className = 'source-label';
-  srcLabel.textContent = `${srcCount} src`;
-  sourcesWrap.appendChild(srcLabel);
-
-  footer.appendChild(sourcesWrap);
-
-  const watchBtn = document.createElement('button');
-  watchBtn.type = 'button';
-  watchBtn.className = 'watch-btn';
-  watchBtn.setAttribute('aria-label', watchLabel);
-  watchBtn.appendChild(icon(PLAY_ICON));
-  watchBtn.appendChild(document.createTextNode(' Watch'));
-  footer.appendChild(watchBtn);
-
-  card.appendChild(footer);
-
+  artworkKeys.set(card, artworkKey(match));
   return card;
 }
 
-/** Cap DOM size for large catalogs — search still filters the full set first. */
-export const MATCH_GRID_RENDER_LIMIT = 48;
+function artworkKey(match: APIMatch): string {
+  return [getPosterUrl(match), match.teams?.home?.badge, match.teams?.away?.badge].join(' ');
+}
 
-// ── Render grid ──
+export function chipModifier(kind: string): string {
+  if (kind === 'live') return ' chip-live';
+  if (kind === 'soon') return ' chip-soon';
+  return '';
+}
 
-export function renderMatches(matches: APIMatch[]): void {
-  const grid = el('matches-grid');
-  const empty = el('empty-state');
-  const matchCount = el('match-count');
-
-  if (!grid || !empty) return;
-
-  if (!matches || matches.length === 0) {
-    // Clear stale cards — hiding alone left the previous filter's DOM in place,
-    // and any later un-hide showed them stacked above the empty state.
-    grid.replaceChildren();
-    grid.classList.add('hidden');
-    empty.classList.remove('hidden');
-    if (matchCount) matchCount.textContent = '0 results';
-    return;
+/** One line of the schedule: when, who, and which sport. */
+export function renderScheduleRow(match: APIMatch, now: number): HTMLElement {
+  const status = matchStatus(match, now);
+  const when = h('span', { class: 'row-when' });
+  const isLate = status.kind === 'waiting';
+  if (match.date > now || isLate) {
+    when.append(
+      formatTime(match.date),
+      h('small', {}, isLate ? status.label : formatShortDay(match.date, now) || formatCountdown(match.date, now)),
+    );
+  } else {
+    when.append(status.kind === 'channel' ? '24/7' : status.label);
   }
-  empty.classList.add('hidden');
-  grid.classList.remove('hidden');
-
-  const total = matches.length;
-  const visible = matches.slice(0, MATCH_GRID_RENDER_LIMIT);
-  if (matchCount) {
-    matchCount.textContent =
-      total > MATCH_GRID_RENDER_LIMIT
-        ? `${visible.length} of ${total} results`
-        : `${total} result${total !== 1 ? 's' : ''}`;
-  }
-
-  const frag = document.createDocumentFragment();
-  for (const m of visible) {
-    frag.appendChild(buildMatchCard(m));
-  }
-  grid.replaceChildren(frag);
-
-  bindListDelegation(grid, '.match-card', card => {
-    const match = getMatchById(card.dataset.id);
-    if (!match) return;
-    // Lazy-load player (+ hls.js) only when a match is opened.
-    void import('./player').then(m => m.openPlayer(match));
-  });
+  return h('a', { class: 'schedule-row', href: watchHref(match.id) },
+    when,
+    h('span', {},
+      h('span', { class: 'row-title' }, ...titleContent(match)),
+      h('span', { class: 'row-meta' }, sportLabel(match.category), match.league ? ` · ${match.league}` : ''),
+    ),
+  );
 }

@@ -14,6 +14,8 @@
  * the current iframe here. Chromium only ever opens URLs the catalog listed.
  */
 
+import { sendJson } from './sendJson.mjs';
+
 const PPV_BASE = (process.env.PPV_BASE_URL || 'https://api.ppv.st/').replace(/\/?$/, '/');
 const PREFIX = '/api/ppv';
 const CATALOG_TTL_MS = Math.max(15_000, Number(process.env.PPV_CACHE_TTL_MS || 60_000));
@@ -212,13 +214,6 @@ export async function resolvePpvEmbed(raw, load = loadCatalog, now = Date.now())
   return iframe.href;
 }
 
-function sendJson(res, status, body) {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(body));
-}
-
 /**
  * Handle `/api/ppv/*` only.
  * @returns {Promise<boolean>} true if handled
@@ -231,14 +226,14 @@ export async function tryHandlePpvRequest(req, res) {
 
   try {
     if (rest === '/sports' || rest === '/sports/') {
-      sendJson(res, 200, SPORTS);
+      await sendJson(req, res, 200, SPORTS);
       return true;
     }
 
     if (rest === '/matches' || rest === '/matches/') {
       const { rows } = await loadCatalog();
       const now = Date.now();
-      sendJson(res, 200, [...rows.values()].map(row => normalizeStream(row, now)));
+      await sendJson(req, res, 200, [...rows.values()].map(row => normalizeStream(row, now)));
       return true;
     }
 
@@ -247,14 +242,14 @@ export async function tryHandlePpvRequest(req, res) {
       const { rows } = await loadCatalog();
       const row = rows.get(streamMatch[1]);
       // An unlisted id is "no streams", not an outage.
-      sendJson(res, 200, row ? normalizeStreams(row) : []);
+      await sendJson(req, res, 200, row ? normalizeStreams(row) : []);
       return true;
     }
 
-    sendJson(res, 404, { error: 'Not found' });
+    await sendJson(req, res, 404, { error: 'Not found' });
     return true;
   } catch (err) {
-    sendJson(res, err?.statusCode || 502, { error: err instanceof Error ? err.message : String(err) });
+    await sendJson(req, res, err?.statusCode || 502, { error: err instanceof Error ? err.message : String(err) });
     return true;
   }
 }

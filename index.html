@@ -2,306 +2,245 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>StreamZone — Live Sports Streaming</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Live matches — StreamZone</title>
   <meta name="description" content="Watch live sports streams for football, basketball, tennis, and more — free, no signup required.">
   <meta property="og:title" content="StreamZone — Live Sports Streaming">
   <meta property="og:description" content="Free live sports streaming">
-  <meta name="keywords" content="live sports streaming, football live, basketball live, free sports stream">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080c14">
   <!--
     No ads: provider embeds are never framed (frame-src 'none'). The server
     resolves each stream to HLS and the app plays it in its own <video>, so
     provider ad scripts and popunders never load. script-src stays 'self'.
   -->
-  <meta http-equiv="Permissions-Policy" content="camera=(), microphone=(), geolocation=(), interest-cohort=()">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'none'; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none';">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' https: data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'none'; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none';">
+  <!-- Fetch the sports and both catalogs while the script is still downloading. -->
+  <link rel="preload" href="/api/ppv/sports" as="fetch" crossorigin vite-ignore>
+  <link rel="preload" href="/api/ppv/matches" as="fetch" crossorigin vite-ignore>
+  <link rel="preload" href="/api/strmfree/matches" as="fetch" crossorigin vite-ignore>
+  <!-- The two hosts match artwork comes from; the first picture can start sooner. -->
+  <link rel="preconnect" href="https://static.ppvservices.st">
+  <link rel="preconnect" href="https://streamfree.top">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body class="app-shell">
-  <div class="orb-field" aria-hidden="true"></div>
+<body>
+  <a class="skip-link" href="#main-content" data-action="skipToContent">Skip to content</a>
 
-  <!-- Header -->
-  <header id="main-header" class="area-header glass">
-    <div class="header-inner">
-      <a href="#" class="logo" id="logo-btn" data-action="showHome" aria-label="StreamZone home">
-        <div class="logo-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="2"></circle>
-            <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path>
-          </svg>
-        </div>
-        <span class="logo-text">Stream<span class="text-gradient">Zone</span></span>
+  <!-- Icons, referenced with <use href="#i-…"> here and in src/dom.ts. -->
+  <svg width="0" height="0" class="icon-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-logo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6"/></symbol>
+  </svg>
+
+  <header id="main-header" class="site-header">
+    <div class="site-header-bar">
+      <!-- The data-action attributes on links are hooks for the browser tests; the links work by their href. -->
+      <a href="/" class="logo" id="logo-btn" data-action="showHome" aria-label="StreamZone home">
+        <span class="logo-icon"><svg class="icon" aria-hidden="true"><use href="#i-logo"/></svg></span>
+        <span class="logo-text">Stream<span class="logo-accent">Zone</span></span>
       </a>
 
-      <nav class="header-nav" aria-label="Main">
-        <a href="#" class="header-nav-link" id="nav-multiview" data-action="showMultiview">Multi View</a>
+      <nav class="tabs" id="category-nav" aria-label="Matches">
+        <ul role="list">
+          <li><a href="/" class="tab active" id="nav-live" data-category="live" aria-current="page">Live</a></li>
+          <li><a href="/all" class="tab" id="nav-all" data-category="all">All</a></li>
+          <li><a href="/today" class="tab" id="nav-today" data-category="today">Today</a></li>
+          <li><a href="/popular" class="tab" id="nav-popular" data-category="popular">Popular</a></li>
+        </ul>
       </nav>
 
-      <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle mobile menu" aria-expanded="false" data-action="toggleMobileMenu">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <line x1="3" y1="12" x2="21" y2="12"></line>
-          <line x1="3" y1="6" x2="21" y2="6"></line>
-          <line x1="3" y1="18" x2="21" y2="18"></line>
-        </svg>
-      </button>
-    </div>
-    <div class="mobile-nav" id="mobile-nav">
-      <a href="#" data-action="filterCategory" data-value="live">Live</a>
-      <a href="#" data-action="filterCategory" data-value="all">All Matches</a>
-      <a href="#" data-action="filterCategory" data-value="today">Today</a>
-      <a href="#" data-action="filterCategory" data-value="popular">Popular</a>
-      <a href="#" data-action="showMultiview">Multi View</a>
+      <search class="site-search">
+        <form id="search-form" action="/all" method="get" autocomplete="off">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="search" id="search-input" name="q" class="search-input" aria-label="Search matches" placeholder="Search matches" enterkeyhint="search" autocapitalize="off" spellcheck="false" aria-keyshortcuts="/">
+          <kbd aria-hidden="true">/</kbd>
+        </form>
+      </search>
+
+      <a href="/multi-view" class="btn header-link" id="nav-multiview" data-action="showMultiview">
+        <svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>
+        <span class="header-link-text">Multi View</span>
+      </a>
     </div>
   </header>
 
-  <!-- Category + sports filters -->
-  <div class="sports-bar-wrap area-sports-bar glass" id="sports-bar-wrap">
-    <div class="sports-bar-inner">
-      <nav class="category-nav scroll-x" id="category-nav" aria-label="Categories">
-        <button type="button" class="category-chip active" id="nav-live" aria-pressed="true" data-action="filterCategory" data-value="live">Live</button>
-        <button type="button" class="category-chip" id="nav-all" aria-pressed="false" data-action="filterCategory" data-value="all">All</button>
-        <button type="button" class="category-chip" id="nav-today" aria-pressed="false" data-action="filterCategory" data-value="today">Today</button>
-        <button type="button" class="category-chip" id="nav-popular" aria-pressed="false" data-action="filterCategory" data-value="popular">Popular</button>
-      </nav>
-      <div class="sports-bar-tools">
-        <div class="sports-bar scroll-x" id="sports-bar">
-          <button type="button" class="sport-chip active" data-action="filterSport" data-value="all">All Sports</button>
+  <main id="main-content" class="main" tabindex="-1">
+    <noscript>
+      <div class="notice"><h2>StreamZone needs JavaScript</h2><p>Turn it on in your browser settings to see matches and play streams.</p></div>
+    </noscript>
+
+    <!-- Match lists: Live, All, Today, Popular -->
+    <div id="home-view" class="view">
+      <div class="list-header">
+        <h1 id="section-title" tabindex="-1">Live matches</h1>
+        <p class="list-count" id="match-count">Loading…</p>
+        <p class="list-stale hidden" id="list-stale"></p>
+      </div>
+
+      <div class="sports-bar" id="sports-bar" role="group" aria-label="Filter by sport">
+        <button type="button" class="sport-chip active" data-sport-id="all" aria-pressed="true">All Sports</button>
+      </div>
+
+      <div class="list-layout" id="list-layout">
+        <div class="list-main">
+          <div class="card-grid skeleton" id="skeleton-grid" aria-hidden="true">
+            <div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>
+            <div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>
+          </div>
+
+          <div class="notice hidden" id="error-state" role="alert">
+            <h2>Matches didn’t load</h2>
+            <p id="error-msg">Check your connection and try again.</p>
+            <button type="button" class="btn btn-primary" data-action="retryLoad">Try again</button>
+          </div>
+
+          <!-- Filled in by src/home.ts -->
+          <div class="notice hidden" id="empty-state"></div>
+          <div class="hidden" id="matches-grid"></div>
+          <button type="button" class="btn show-more hidden" id="show-more" data-action="showMore"></button>
         </div>
-        <div class="search-wrap">
-          <input type="search" id="search-input" class="search-input" aria-label="Search matches" placeholder="Search matches… (/)">
-          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-        </div>
+
+        <aside class="schedule hidden" id="schedule" aria-labelledby="schedule-title">
+          <h2 id="schedule-title">Up next</h2>
+          <ul class="schedule-list" id="schedule-list" role="list"></ul>
+          <a class="text-link" id="schedule-link" href="/all">Full schedule</a>
+        </aside>
       </div>
     </div>
-  </div>
 
-  <!-- Main Content -->
-  <main class="main-content area-main" id="main-content">
+    <!-- One match -->
+    <div id="player-view" class="view hidden">
+      <a class="back-link" id="player-back" href="/" data-back>
+        <svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>
+        <span id="player-back-label">Live matches</span>
+      </a>
 
-    <section id="home-view" aria-labelledby="section-title">
-      <div class="section-header">
-        <h1 id="section-title" class="section-title">Live matches</h1>
-        <p class="match-count" id="match-count" aria-live="polite">Loading…</p>
-      </div>
-
-      <!-- Loading Skeleton -->
-      <div class="matches-grid" id="skeleton-grid">
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-        <div class="skeleton-card" aria-hidden="true"></div>
-      </div>
-
-      <div class="matches-grid hidden" id="matches-grid"></div>
-
-      <!-- Empty State -->
-      <div class="empty-state hidden" id="empty-state">
-        <div class="empty-icon" aria-hidden="true">📺</div>
-        <h2>No matches found</h2>
-        <p>Try a different category or check back later for live events.</p>
-        <button type="button" class="btn-primary" data-action="filterCategory" data-value="all">Browse All Matches</button>
-      </div>
-
-      <!-- Error State -->
-      <div class="error-state hidden" id="error-state">
-        <div class="empty-icon" aria-hidden="true">⚠️</div>
-        <h2>Unable to load matches</h2>
-        <p id="error-msg">Could not connect to the stream API. Please check your connection and try again.</p>
-        <button type="button" class="btn-primary" data-action="retryLoad">Retry</button>
-      </div>
-    </section>
-
-    <section id="player-view" class="hidden">
-      <button type="button" class="back-btn" data-action="showHome" aria-label="Back to All matches">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6"></polyline>
-        </svg>
-        All matches
-      </button>
-
-      <div class="player-grid">
-        <aside class="player-aside glass" id="player-aside" aria-label="Match details">
-          <h1 class="match-teams-display" id="player-teams"></h1>
-          <div class="match-badges player-aside-badges">
-            <span class="badge-live" id="player-live-badge" aria-live="polite">LIVE</span>
-            <span class="badge-sport" id="player-sport-badge"></span>
-          </div>
-        </aside>
-
+      <div class="player-layout">
         <div class="player-main">
-          <div class="player-container" id="player-container">
-            <div class="player-poster-bg" id="player-poster-bg" style="display:none"></div>
-            <div class="player-placeholder" id="player-placeholder">
-              <div class="play-icon-large">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                </svg>
-              </div>
-              <p>Select a stream below to start watching</p>
-            </div>
+          <div class="player-container" id="player-container" tabindex="-1">
+            <img class="player-poster hidden" id="player-poster" alt="" width="1280" height="720">
             <!-- Both providers play through our same-origin HLS proxy. -->
-            <video id="stream-video" class="hidden" controls playsinline></video>
-            <div class="player-loading hidden" id="player-loading" aria-live="polite" aria-busy="true">
+            <video id="stream-video" class="hidden" playsinline aria-label="Match video"></video>
+            <div class="player-message" id="player-placeholder">
+              <p class="player-message-title" id="player-message-title"></p>
+              <p id="player-message-text">Choose a stream to start watching.</p>
+              <div class="player-actions" id="player-actions"></div>
+            </div>
+            <div class="player-message hidden" id="player-loading">
               <div class="spinner"></div>
               <p id="player-loading-text">Loading stream…</p>
             </div>
           </div>
 
-          <!-- Source Selector Bar -->
-          <div class="source-bar hidden" id="source-bar">
-            <!-- Source buttons injected by JS -->
+          <div class="match-header">
+            <h1 id="player-teams" tabindex="-1">Match</h1>
+            <p class="match-meta" id="player-meta"></p>
+            <div class="match-missing" id="player-missing"></div>
           </div>
 
-          <!-- Stream Quality/Source Selector -->
-          <div class="stream-selector" id="stream-selector">
-            <div class="stream-selector-header">
-              <h2>Available Streams</h2>
-              <span class="stream-count" id="stream-count"></span>
+          <section class="streams" id="stream-selector" aria-labelledby="streams-title">
+            <div class="streams-header">
+              <h2 id="streams-title"><span id="stream-count">Streams</span></h2>
+              <div class="source-bar segmented hidden" id="source-bar" role="group" aria-label="Provider"></div>
             </div>
-            <div class="stream-tabs" id="stream-tabs">
-              <!-- Stream tabs injected by JS -->
-            </div>
-            <div class="streams-loading hidden" id="streams-loading">
-              <div class="spinner sm"></div><span>Fetching streams…</span>
-            </div>
-            <div class="no-streams hidden" id="no-streams">
-              <p>No streams available for this source. Try another source.</p>
-            </div>
-            <div class="stream-troubleshoot">
-              <span>💡 Stream not loading? Try another stream or retry later. You can keep your ad blocker enabled.</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <section class="related-section" aria-labelledby="related-title">
-        <h2 id="related-title" class="related-title">More matches</h2>
-        <div class="related-list" id="related-list"></div>
-      </section>
-    </section>
-
-    <!-- Multi View View -->
-    <section id="multiview-view" class="hidden">
-      <div class="multiview-toolbar">
-        <div class="toolbar-left">
-          <h1 class="multiview-title">📺 Multi View</h1>
-          <div class="layout-controls">
-            <button type="button" class="layout-btn active" data-layout="1x2" data-action="changeMultiviewLayout" data-value="1x2" title="Dual Horizontal Split" aria-label="Dual Horizontal Split" aria-pressed="true">1x2</button>
-            <button type="button" class="layout-btn" data-layout="2x2" data-action="changeMultiviewLayout" data-value="2x2" title="Quad View (2x2)" aria-label="Quad View" aria-pressed="false">2x2</button>
-          </div>
-        </div>
-        <div class="toolbar-right">
-          <button type="button" class="btn-secondary" data-action="fullscreenMultiviewGrid" title="Fullscreen grid" aria-label="Fullscreen multiview grid">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-            </svg>
-            Fullscreen
-          </button>
-          <button type="button" class="btn-secondary" data-action="clearAllMultiviewSlots" title="Clear all streams" aria-label="Clear all streams">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-              <polyline points="3 6 5 6 21 6"></polyline>
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-            </svg>
-            Clear All
-          </button>
-          <button type="button" class="btn-secondary active" id="toggle-multiview-sidebar" data-action="toggleMultiviewSidebar" aria-label="Toggle Sidebar" aria-expanded="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-              <line x1="9" y1="3" x2="9" y2="21"></line>
-            </svg>
-            Toggle Sidebar
-          </button>
-        </div>
-      </div>
-
-      <div class="multiview-workspace">
-        <!-- Main Grid Area -->
-        <div class="multiview-grid-container layout-1x2" id="multiview-grid-container">
-          <!-- Slots will be rendered here dynamically by JS -->
+            <div class="stream-tabs" id="stream-tabs" role="group" aria-labelledby="streams-title"></div>
+            <p class="streams-loading hidden" id="streams-loading"><span class="spinner spinner-small"></span> Finding streams…</p>
+            <p class="no-streams hidden" id="no-streams">No streams listed here right now.</p>
+            <p class="streams-hint">Stream not loading? Try another one. You can keep your ad blocker on.</p>
+          </section>
         </div>
 
-        <!-- Sidebar Match Picker -->
-        <aside class="multiview-sidebar" id="multiview-sidebar">
-          <div class="sidebar-header">
-            <h2>Match Directory</h2>
-            <span class="sidebar-info">Drag to slot or click slot + stream</span>
-          </div>
-          <div class="sidebar-search">
-            <input type="text" id="multiview-search" aria-label="Search matches" placeholder="Search matches… (/)">
-            <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-          </div>
-          <div class="sidebar-sports-filter" id="multiview-sports-filter">
-            <!-- Mini sport category tags injected by JS -->
-          </div>
-          <div class="sidebar-match-list" id="multiview-match-list">
-            <!-- Match items for drag/click selection injected by JS -->
-          </div>
+        <aside class="related match-section hidden" id="related" aria-labelledby="related-title">
+          <h2 id="related-title">More to watch</h2>
+          <ul class="card-grid card-grid-events" id="related-list" role="list"></ul>
         </aside>
       </div>
-    </section>
-  </main>
+    </div>
 
-  <!-- Multi View Stream Selector Modal -->
-  <div class="mv-modal hidden" id="mv-modal" role="dialog" aria-modal="true" aria-labelledby="mv-modal-title">
-    <div class="mv-modal-backdrop" data-action="closeMvModal"></div>
-    <div class="mv-modal-content">
-      <div class="mv-modal-header">
-        <h2 id="mv-modal-title">Select Match &amp; Stream</h2>
-        <button type="button" class="mv-modal-close" aria-label="Close modal" data-action="closeMvModal">&times;</button>
+    <!-- Several matches at once -->
+    <div id="multiview-view" class="view hidden">
+      <div class="mv-toolbar">
+        <h1 id="multiview-title" tabindex="-1">Multi View</h1>
+        <div class="segmented" role="group" aria-label="Layout">
+          <button type="button" class="layout-btn active" data-layout="1x2" data-action="changeMultiviewLayout" data-value="1x2" aria-pressed="true">2 screens</button>
+          <button type="button" class="layout-btn" data-layout="2x2" data-action="changeMultiviewLayout" data-value="2x2" aria-pressed="false">4 screens</button>
+        </div>
+        <div class="mv-toolbar-actions">
+          <button type="button" class="btn" data-action="fullscreenMultiviewGrid">
+            <svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg> Fullscreen
+          </button>
+          <button type="button" class="btn" id="clear-multiview" data-action="clearAllMultiviewSlots">
+            <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg> Clear all
+          </button>
+          <button type="button" class="btn" id="toggle-multiview-sidebar" data-action="toggleMultiviewSidebar" aria-expanded="true" aria-controls="multiview-sidebar">
+            <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg> Match list
+          </button>
+        </div>
       </div>
-      <div class="mv-modal-body">
-        <div class="mv-modal-search-wrap">
-          <input type="text" id="mv-modal-search" class="mv-modal-search" aria-label="Search matches" placeholder="Search matches… (/)">
-          <svg class="mv-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
+
+      <!-- Shown in place of everything below the heading when the code for this page didn't arrive. -->
+      <div class="notice" id="multiview-error" role="alert">
+        <h2>Multi View didn’t load</h2>
+        <p>Check your connection and try again.</p>
+        <button type="button" class="btn btn-primary" data-action="reloadPage">Try again</button>
+      </div>
+
+      <div class="mv-workspace">
+        <div class="mv-screens">
+          <div class="mv-grid layout-1x2" id="multiview-grid-container"></div>
         </div>
-        
-        <!-- Selection Views -->
-        <div class="mv-modal-matches-view" id="mv-modal-matches-view">
-          <div class="mv-modal-sports" id="mv-modal-sports">
-            <!-- Mini sports filters -->
+
+        <aside class="mv-sidebar" id="multiview-sidebar" aria-labelledby="mv-sidebar-title">
+          <div class="mv-sidebar-header">
+            <h2 id="mv-sidebar-title">Match list</h2>
+            <p>The next match goes on <span id="mv-target">screen 1</span>, the marked one.<span class="mouse-only"> You can also drag it to any screen.</span></p>
           </div>
-          <div class="mv-modal-matches" id="mv-modal-matches">
-            <!-- Matches list -->
-          </div>
-        </div>
-        
-        <div class="mv-modal-streams-view hidden" id="mv-modal-streams-view">
-          <div class="mv-modal-streams-header">
-            <button type="button" class="back-btn-sm" data-action="showMvModalMatchesView" aria-label="Back to Matches">
-              &larr; Back to Matches
-            </button>
-            <h3 id="mv-modal-match-name"></h3>
-          </div>
-          <div class="mv-modal-streams-list" id="mv-modal-streams-list">
-            <!-- Stream buttons -->
-          </div>
-        </div>
+          <search class="field-search">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" id="multiview-search" class="search-input" aria-label="Search matches to add" placeholder="Search all matches" autocomplete="off" spellcheck="false">
+          </search>
+          <div class="mini-sports" id="multiview-sports-filter" role="group" aria-label="Filter by sport"></div>
+          <div class="mv-match-list" id="multiview-match-list"></div>
+        </aside>
       </div>
     </div>
-  </div>
+  </main>
 
-  <!-- Toast notification -->
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <!-- Multi View: choose a match for one screen -->
+  <dialog class="picker" id="mv-modal" aria-labelledby="mv-modal-title" closedby="any">
+    <div class="picker-header">
+      <h2 id="mv-modal-title">Choose a match</h2>
+      <button type="button" class="btn btn-icon" data-action="closeMvModal" aria-label="Close">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <search class="field-search">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input type="search" id="mv-modal-search" class="search-input" aria-label="Search matches" placeholder="Search all matches" autocomplete="off" spellcheck="false">
+    </search>
+    <div class="mini-sports" id="mv-modal-sports" role="group" aria-label="Filter by sport"></div>
+    <div class="picker-list" id="mv-modal-matches"></div>
+    <p class="visually-hidden" role="status"></p>
+  </dialog>
 
-  <footer class="site-footer area-footer">
+  <!-- Spoken updates for screen readers; toasts repeat them visually. -->
+  <p class="visually-hidden" id="announcer" role="status"></p>
+  <div class="toast" id="toast" popover="manual"></div>
+
+  <footer class="site-footer">
     <p>StreamZone. For entertainment purposes only.</p>
   </footer>
 
