@@ -1,23 +1,11 @@
-import type { APIMatch, Category, Stream, StreamSource, Sport } from './types';
+import type { APIMatch, Stream, StreamSource, Sport } from './types';
 import { state } from './state';
 import { log } from './helpers';
-import { isInLiveWindow } from './format';
-
-// ── Request tracking for race condition prevention ──
-
-let loadMatchesRequestId = 0;
 
 /** PPV BFF mount (see embed-proxy/ppv.mjs). */
 export const PPV_API = '/api/ppv';
 /** StreamFree BFF mount (see embed-proxy/strmfree.mjs) — Streamed's replacement. */
 export const STRMFREE_API = '/api/strmfree';
-
-/** Always-on channels have no kick-off, so Today/Popular would hide them all. */
-const CHANNELS_SPORT = '24-7';
-
-export function viewCategory(): Category {
-  return state.currentSport === CHANNELS_SPORT ? 'all' : state.currentCategory;
-}
 
 // ── Generic fetcher ──
 
@@ -26,7 +14,9 @@ export function viewCategory(): Category {
  * October 2026; catalogs now come from the StreamFree and PPV BFFs.
  */
 export async function fetchJSON<T>(urlPath: string): Promise<T> {
-  const res = await fetch(urlPath, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) });
+  // No custom headers: a browser only reuses the <link rel="preload"> responses
+  // from index.html for a request that looks exactly the same.
+  const res = await fetch(urlPath, { signal: AbortSignal.timeout(12_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json() as T;
 }
@@ -371,66 +361,114 @@ export async function filterToPlayableMatches(matches: APIMatch[]): Promise<APIM
   return playable;
 }
 
-function commitMatches(matches: APIMatch[]): void {
-  // Always clear first so All/Today/Popular never inherit a sticky LIVE set.
-  state.liveMatchIds.clear();
-  if (state.currentCategory === 'live') {
-    matches.forEach(m => {
-      if (m.id) state.liveMatchIds.add(m.id);
-    });
-  }
-  state.allMatches = matches;
-  indexMatches(matches);
+/** How long a provider's last good list stands in for it during an outage. */
+const SLATE_FALLBACK_MS = 10 * 60_000;
+/** With nothing on screen yet, how much longer than the first provider the second one may take. */
+const SECOND_PROVIDER_MS = 2500;
+const lastSlates = new Map<string, { matches: APIMatch[]; at: number }>();
+
+interface Slate {
+  matches: APIMatch[];
+  failed: boolean;
 }
 
-export async function loadMatches(): Promise<APIMatch[]> {
-  const requestId = ++loadMatchesRequestId;
-  // Each provider returns its whole slate; category/sport narrowing below.
-  const slate = (api: string) => fetchJSON<APIMatch[]>(`${api}/matches`)
-    .then(data => (Array.isArray(data) ? data : []));
-  // Each provider is optional on its own; only both failing is an outage.
-  const [ppvResult, strmfreeResult] = await Promise.allSettled([slate(PPV_API), slate(STRMFREE_API)]);
-  if (requestId !== loadMatchesRequestId) return state.allMatches;
-  if (ppvResult.status === 'rejected' && strmfreeResult.status === 'rejected') {
-    throw ppvResult.reason;
+/** In the order `mergeMatchLists` takes them. */
+const PROVIDERS = [
+  { api: STRMFREE_API, name: 'StreamFree' },
+  { api: PPV_API, name: 'PPV' },
+];
+
+async function fetchSlate({ api, name }: { api: string; name: string }): Promise<Slate> {
+  try {
+    const data = await fetchJSON<APIMatch[]>(`${api}/matches`);
+    const matches = Array.isArray(data) ? data : [];
+    lastSlates.set(api, { matches, at: Date.now() });
+    return { matches, failed: false };
+  } catch (err) {
+    log('warn', `${name} matches failed:`, err);
+    const last = lastSlates.get(api);
+    // Half the list vanishing for a minute is worse than one slightly old half.
+    return { matches: last && Date.now() - last.at < SLATE_FALLBACK_MS ? last.matches : [], failed: true };
   }
-  const settled = <T,>(r: PromiseSettledResult<T[]>, name: string): T[] => {
-    if (r.status === 'fulfilled') return r.value;
-    log('warn', `${name} matches failed:`, r.reason);
-    return [];
-  };
+}
 
-  let matches = mergeMatchLists(
-    settled(strmfreeResult, 'StreamFree'),
-    settled(ppvResult, 'PPV'),
-  ).map(reconcileMatchTeams);
+/** Merge what the providers sent into `state`. `null` stands for one that is still at it. */
+async function publishMatches(slates: (Slate | null)[]): Promise<APIMatch[]> {
+  state.missingProviders = PROVIDERS
+    .filter((_, i) => slates[i]?.failed && slates[i].matches.length === 0)
+    .map(provider => provider.name);
+  state.loadFailed = slates.every(slate => slate?.failed);
+  if (state.loadFailed) throw new Error('Both match providers are unreachable');
 
-  // Narrow the catalog. Live is the provider's live flag or the kick-off window.
-  matches = matches.filter(m => m.sources && m.sources.length > 0);
-  const category = viewCategory();
-  if (category === 'today') {
-    const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-    matches = matches.filter(m => m.date && m.date >= startOfDay && m.date < endOfDay);
-  } else if (category === 'live') {
-    // Not isMatchLive(): its sticky Live set would keep finished games on the
-    // Live tab across auto-refreshes. Also drop rows the provider verified offline.
-    matches = matches.filter(m => m.status !== 'offline' && (isInLiveWindow(m.date) || m.status === 'inprogress'));
-  } else if (category === 'popular') {
-    matches = matches.filter(m => m.popular);
-  }
-
-  const sport = state.currentSport.toLowerCase();
-  if (sport !== 'all') {
-    matches = matches.filter(m => (m.category || '').toLowerCase() === sport);
-  }
-
-  matches = await filterToPlayableMatches(matches);
-  if (requestId !== loadMatchesRequestId) return state.allMatches;
-
-  commitMatches(matches);
+  const [strmfree, ppv] = slates.map(slate => slate?.matches ?? []);
+  const matches = await filterToPlayableMatches(mergeMatchLists(strmfree, ppv).map(reconcileMatchTeams));
+  state.allMatches = matches;
+  state.matchesLoadedAt = Date.now();
+  indexMatches(matches);
   return matches;
+}
+
+/** What has arrived when one provider keeps an empty page waiting; null when none of them does. */
+async function arrivedEarly(requests: Promise<Slate>[]): Promise<(Slate | null)[] | null> {
+  const arrived: (Slate | null)[] = requests.map(() => null);
+  const good = requests.map(async (request, i) => {
+    arrived[i] = await request;
+    if (arrived[i].failed) throw new Error(`${PROVIDERS[i].name} is unreachable`);
+  });
+  try {
+    await Promise.any(good);
+  } catch {
+    return null;
+  }
+  await Promise.race([Promise.allSettled(good), new Promise(resolve => setTimeout(resolve, SECOND_PROVIDER_MS))]);
+  return arrived.includes(null) ? arrived : null;
+}
+
+let matchesRequest: Promise<APIMatch[]> | null = null;
+let lateMatches: Promise<void> | null = null;
+let onLateMatches = (): void => {};
+
+/** Called when a slow provider has answered or given up, after the list without it is on screen. */
+export function whenLateMatchesArrive(listener: () => void): void {
+  onLateMatches = listener;
+}
+
+/**
+ * Load the whole merged catalog into `state.allMatches`. Every view narrows
+ * that one list itself, so concurrent callers share a single request. Rejects
+ * only when both providers are down. The first list of a visit does not wait
+ * for a provider that hangs: see `restOfMatches`.
+ */
+export function loadMatches(): Promise<APIMatch[]> {
+  matchesRequest ??= (async () => {
+    const requests = PROVIDERS.map(fetchSlate);
+    const early = state.matchesLoadedAt ? null : await arrivedEarly(requests);
+    if (!early) return publishMatches(await Promise.all(requests));
+
+    const matches = await publishMatches(early);
+    const { matchesLoadedAt } = state;
+    lateMatches = Promise.all(requests).then(async slates => {
+      // Another load may have brought in a newer list meanwhile.
+      if (state.matchesLoadedAt === matchesLoadedAt) await publishMatches(slates);
+    }).finally(() => {
+      lateMatches = null;
+      onLateMatches();
+    });
+    return matches;
+  })().finally(() => {
+    matchesRequest = null;
+  });
+  return matchesRequest;
+}
+
+/** Whether a provider that was too slow for the first list may still add to it. */
+export function isMoreToCome(): boolean {
+  return lateMatches !== null;
+}
+
+/** Resolves once it has answered or given up. */
+export async function restOfMatches(): Promise<void> {
+  await lateMatches;
 }
 
 // ── Match lookup ──
@@ -439,15 +477,34 @@ const matchIndex = new Map<string, APIMatch>();
 
 function indexMatches(matches: APIMatch[]): void {
   matchIndex.clear();
+  // A match both providers carry goes by one id, but it may have been opened,
+  // shared or saved under the other one before the lists were merged.
+  for (const m of matches) {
+    for (const s of m.sources) matchIndex.set(isPpvSource(s) ? PPV_ID_PREFIX + s.id : s.id, m);
+  }
   for (const m of matches) {
     if (m.id) matchIndex.set(m.id, m);
   }
 }
 
+/**
+ * StreamFree's ids are the team names. While it is down, or once it has dropped a
+ * match, they still find the same match in the other provider's list.
+ */
+function findByTeams(id: string): APIMatch | undefined {
+  const teams = matchTeamsKey({ title: id.replace(/-/g, ' ') } as APIMatch);
+  if (!teams.includes(' vs ')) return undefined;
+  const now = Date.now();
+  // The same teams can meet twice in a week: take the match closest to now.
+  return state.allMatches
+    .filter(m => matchTeamsKey(m) === teams)
+    .sort((a, b) => Math.abs(a.date - now) - Math.abs(b.date - now))[0];
+}
+
 /** O(1) replacement for the `state.allMatches.find(m => m.id === id)` sweeps. */
 export function getMatchById(id: string | undefined | null): APIMatch | undefined {
   if (!id) return undefined;
-  return matchIndex.get(id);
+  return matchIndex.get(id) ?? findByTeams(id);
 }
 
 // ── Streams ──

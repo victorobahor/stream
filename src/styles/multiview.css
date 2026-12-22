@@ -1,0 +1,605 @@
+/* ── Toolbar ── */
+
+.mv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-3);
+
+  & h1 {
+    font-size: var(--text-lg);
+  }
+}
+
+.mv-toolbar-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+#multiview-view:not(.is-broken) > #multiview-error,
+#multiview-view.is-broken :is(.mv-toolbar > :not(h1), .mv-workspace) {
+  display: none;
+}
+
+#multiview-error {
+  align-self: start;
+}
+
+/* ── Screens ── */
+
+.mv-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.mv-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+
+  /* Two screens hold the place while the rest of Multi View downloads. */
+  &:empty::before,
+  &:empty::after {
+    content: "";
+    aspect-ratio: 16 / 9;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-m);
+    background: var(--surface-1);
+  }
+}
+
+.mv-slot {
+  container: slot / inline-size;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: clip;
+  border-radius: var(--radius-m);
+  background: #000;
+
+  /* Drawn over the picture, so nothing can clip or cover it. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border: 1px solid var(--line);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  &.empty {
+    background: var(--surface-1);
+
+    & .mv-slot-header {
+      display: none;
+    }
+
+    & .mv-stage {
+      grid-row: 1 / -1;
+    }
+  }
+
+  /* The next match goes here. Only worth marking while the list is in view. */
+  :not(.list-closed) > .mv-workspace &.active-target::after {
+    border: 2px solid var(--accent);
+  }
+
+  &.drag-over::after {
+    border: 3px solid var(--accent-text);
+  }
+
+  .mv-dragging & .mv-stage > * {
+    pointer-events: none;
+  }
+}
+
+/* Controls sit above the picture: scoreboards live in its corners. */
+.mv-slot-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  background: var(--surface-1);
+
+  & select {
+    flex: 0 1 auto;
+    min-inline-size: 4rem;
+    max-inline-size: 9rem;
+    min-block-size: 2rem;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-s);
+    background: var(--surface-2);
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  @media (pointer: coarse) {
+    & select {
+      min-block-size: 2.75rem;
+      /* 16px keeps iOS from zooming in. */
+      font-size: 1rem;
+    }
+  }
+}
+
+.mv-slot-title {
+  flex: 1 1 5rem;
+  min-inline-size: 0;
+  min-block-size: 2rem;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 0.2em;
+    }
+  }
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+/* Not enough width for the name and the controls: the name gets a line of its own. */
+@container slot (inline-size < 27rem) {
+  .mv-slot-header {
+    flex-wrap: wrap;
+    row-gap: 0;
+
+    & select {
+      flex: 1 1 5rem;
+      max-inline-size: none;
+    }
+  }
+
+  .mv-slot-title {
+    flex-basis: 100%;
+  }
+
+  /* With no provider or stream to choose, it can share the line with the buttons. */
+  .mv-slot-title:not(:has(~ select:not([hidden]))) {
+    flex-basis: 5rem;
+  }
+}
+
+.mv-control {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text-2);
+
+  & .icon {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--surface-3);
+      color: var(--text);
+    }
+  }
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+
+  &[aria-pressed="true"] {
+    background: var(--accent-fill);
+    color: #fff;
+
+    &:focus-visible {
+      outline-color: #fff;
+    }
+  }
+
+  &[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  @media (pointer: coarse) {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+  }
+}
+
+/* The picture has no say in the size, but a long message in large text can make it taller. */
+.mv-stage {
+  position: relative;
+  display: grid;
+  aspect-ratio: 16 / 9;
+
+  & > * {
+    grid-area: 1 / 1;
+  }
+}
+
+.mv-video {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
+.mv-message {
+  position: relative;
+  display: grid;
+  align-content: center;
+  align-content: safe center;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-align: center;
+
+  & p {
+    max-inline-size: 40ch;
+  }
+}
+
+.mv-screen-name {
+  color: var(--text-3);
+  font-weight: 600;
+}
+
+/* ── Match list ── */
+
+.mv-sidebar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.mv-sidebar-header {
+  & h2 {
+    font-size: var(--text-md);
+  }
+
+  & p {
+    color: var(--text-3);
+    font-size: 0.8125rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .mouse-only {
+    display: none;
+  }
+}
+
+.mv-list-group {
+  & + & {
+    margin-block-start: var(--space-4);
+  }
+
+  & h3 {
+    margin-block-end: var(--space-1);
+    color: var(--text-3);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  & li + li {
+    border-block-start: 1px solid var(--line);
+  }
+}
+
+.mv-list-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.sidebar-match-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+
+  &[draggable="true"] {
+    cursor: grab;
+  }
+
+  & .btn {
+    flex: none;
+    padding-inline: 0.75rem;
+    font-size: 0.8125rem;
+  }
+}
+
+.mv-card-info {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.mv-card-title {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.mv-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+  color: var(--text-3);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-card-live {
+  color: var(--live-text);
+  font-weight: 600;
+}
+
+/* ── Choosing a match for one screen ── */
+
+.picker {
+  inline-size: min(calc(100% - 2rem), 34rem);
+  block-size: min(calc(100dvh - 2rem), 44rem);
+  max-block-size: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-1);
+  color: var(--text);
+
+  &[open] {
+    display: grid;
+    grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  & > * {
+    margin-inline: var(--space-4);
+  }
+
+  & .search-input {
+    background: var(--bg);
+  }
+
+  &:modal {
+    overscroll-behavior: contain;
+  }
+
+  &::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgb(0 0 0 / 0.7);
+  }
+
+  /* Phones: use the whole screen. */
+  @media (width < 40rem) {
+    inline-size: 100%;
+    max-inline-size: none;
+    block-size: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+.picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block-start: var(--space-4);
+
+  & h2 {
+    font-size: var(--text-lg);
+  }
+}
+
+.picker > .picker-list {
+  margin: 0;
+  padding: 0 var(--space-4) max(var(--space-4), env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.picker-row {
+  display: block;
+  inline-size: 100%;
+  padding: 0.625rem var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  text-align: start;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--surface-2);
+    }
+  }
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .picker[open] {
+    animation: rise var(--medium) var(--ease);
+  }
+}
+
+/* ── Room for two columns ── */
+
+@media (width >= 48rem) {
+  .mv-toolbar-actions {
+    margin-inline-start: auto;
+  }
+
+  .mv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width < 48rem) {
+  /* Screens are stacked, so there is no grid to show full screen. */
+  [data-action="fullscreenMultiviewGrid"] {
+    display: none;
+  }
+}
+
+/* The list can only be put away where it sits beside the screens. */
+@media (width < 75rem) {
+  #toggle-multiview-sidebar {
+    display: none;
+  }
+}
+
+/* ── Desktop: one window, no page scrolling ── */
+
+@media (width >= 75rem) and (height >= 34rem) {
+  body.multiview-active {
+    grid-template-rows: auto minmax(0, 1fr);
+    block-size: 100dvh;
+
+    & .site-footer {
+      display: none;
+    }
+
+    & .main {
+      max-inline-size: none;
+      min-block-size: 0;
+      padding-block-end: var(--space-4);
+    }
+  }
+
+  #multiview-view:not(.hidden) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    block-size: 100%;
+  }
+
+  .mv-workspace {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) 21rem;
+    min-block-size: 0;
+
+    .list-closed > & {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .mv-screens {
+    container: screens / size;
+  }
+
+  .mv-grid {
+    grid-auto-rows: minmax(0, 1fr);
+    block-size: 100%;
+
+    &:empty::before,
+    &:empty::after {
+      aspect-ratio: auto;
+    }
+  }
+
+  /* The screens share the window, so here a message that is too long scrolls. */
+  .mv-slot {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .mv-stage {
+    aspect-ratio: auto;
+    min-block-size: 0;
+  }
+
+  .mv-message {
+    min-block-size: 0;
+    overflow-y: auto;
+  }
+
+  /* Two wide pictures are larger on top of each other when the space is not wide itself. */
+  @container screens (aspect-ratio < 3 / 2) {
+    .layout-1x2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .mv-sidebar {
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    align-content: stretch;
+    min-block-size: 0;
+
+    .list-closed & {
+      display: none;
+    }
+  }
+
+  .mv-match-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* Room for the scrollbar and focus rings. */
+    margin-inline: calc(-1 * var(--space-1));
+    padding-inline: var(--space-1) var(--space-2);
+  }
+}
+
+/* ── Full screen ── */
+
+.mv-grid:fullscreen,
+.mv-slot:fullscreen {
+  block-size: 100%;
+  border-radius: 0;
+  background: #000;
+
+  & .mv-stage {
+    aspect-ratio: auto;
+    min-block-size: 0;
+  }
+}
+
+.mv-slot:fullscreen,
+.mv-grid:fullscreen .mv-slot {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* Alone on the display there is nothing to set it apart from. */
+.mv-slot:fullscreen::after {
+  content: none;
+}
+
+.mv-grid:fullscreen {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 2px;
+}

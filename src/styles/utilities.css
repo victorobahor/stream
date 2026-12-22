@@ -1,0 +1,47 @@
+/* The one deliberate use of `!important`: hidden must beat any display value. */
+.hidden {
+  display: none !important;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Windows high contrast: colours are replaced, so shapes and states need lines and system colours. */
+@media (forced-colors: active) {
+  .btn,
+  .chip,
+  .sport-chip,
+  .mini-sport-chip,
+  .segmented,
+  .stream-tab,
+  .notice,
+  .toast,
+  .picker,
+  .mv-slot {
+    border: 1px solid CanvasText;
+  }
+
+  :is(.sport-chip, .mini-sport-chip, .stream-tab, .mv-control, .segmented button)[aria-pressed="true"],
+  .header-link[aria-current="page"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .tab[aria-current="page"]::after {
+    background: Highlight;
+  }
+
+  .spinner {
+    border-block-start-color: Highlight;
+  }
+}

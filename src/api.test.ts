@@ -376,3 +376,206 @@ describe('reconcileMatchTeams', () => {
     expect(reconcileMatchTeams(match)).toBe(match);
   });
 });
+
+describe('loadMatches', () => {
+  const NOW = Date.UTC(2026, 11, 22, 18);
+  const MINUTE = 60_000;
+
+  const game: APIMatch = {
+    id: 'chicago-bears-vs-detroit-lions',
+    title: 'Chicago Bears vs Detroit Lions',
+    category: 'american-football',
+    date: NOW,
+    popular: false,
+    sources: [{ source: 'strmfree', id: 'chicago-bears-vs-detroit-lions', category: 'american-football' }],
+  };
+  const sameGameOnPpv: APIMatch = {
+    ...game,
+    id: '32685',
+    title: 'Detroit Lions at Chicago Bears',
+    sources: [{ source: 'ppv', id: '32685', category: 'american-football' }],
+  };
+  const strmfreeOnly: APIMatch = {
+    ...game,
+    id: 'sinner-vs-alcaraz',
+    title: 'Sinner vs Alcaraz',
+    category: 'tennis',
+    sources: [{ source: 'strmfree', id: 'sinner-vs-alcaraz', category: 'tennis' }],
+  };
+  const ppvOnly: APIMatch = {
+    ...game,
+    id: '34104',
+    title: 'WWE NXT',
+    category: 'wrestling',
+    sources: [{ source: 'ppv', id: '34104', category: 'wrestling' }],
+  };
+
+  /** What each provider answers with: its matches, or a failing status. */
+  let strmfree: APIMatch[] | number;
+  let ppv: APIMatch[] | number;
+  let api: typeof import('./api');
+  let state: typeof import('./state').state;
+
+  const listed = () => state.allMatches.map(m => m.id);
+
+  /** Not only the date, for tests about waiting. A second call would change nothing while the first holds. */
+  const fakeEveryTimer = () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: NOW });
+  };
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    // A failing provider is logged; keep that out of the test output.
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const answer = String(input) === '/api/ppv/matches' ? ppv : strmfree;
+      return typeof answer === 'number' ? new Response('', { status: answer }) : new Response(JSON.stringify(answer));
+    }));
+    strmfree = [game, strmfreeOnly];
+    ppv = [sameGameOnPpv, ppvOnly];
+    // Each test starts like a new visit, with no earlier lists to fall back on.
+    vi.resetModules();
+    api = await import('./api');
+    ({ state } = await import('./state'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('should load both providers into one list', async () => {
+    const matches = await api.loadMatches();
+    expect(state.allMatches).toBe(matches);
+    expect(listed()).toEqual(['chicago-bears-vs-detroit-lions', 'sinner-vs-alcaraz', 'ppv:34104']);
+    expect(state.matchesLoadedAt).toBe(NOW);
+  });
+
+  it('should ask the providers once for callers that arrive together', async () => {
+    const [first, second] = await Promise.all([api.loadMatches(), api.loadMatches()]);
+    expect(second).toBe(first);
+    expect(fetch).toHaveBeenCalledTimes(2); // one per provider
+    await api.loadMatches();
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('should find a match from two providers by the id of either', async () => {
+    await api.loadMatches();
+    const match = api.getMatchById('chicago-bears-vs-detroit-lions');
+    expect(match?.sources.map(s => s.source)).toEqual(['strmfree', 'ppv']);
+    expect(api.getMatchById('ppv:32685')).toBe(match);
+    expect(api.getMatchById('ppv:34104')?.title).toBe('WWE NXT');
+    expect(api.getMatchById('ppv:99999')).toBeUndefined();
+  });
+
+  it('should show the matches of StreamFree while PPV is down, and say that PPV is missing', async () => {
+    ppv = 502;
+    await api.loadMatches();
+    expect(listed()).toEqual(['chicago-bears-vs-detroit-lions', 'sinner-vs-alcaraz']);
+    expect(state.missingProviders).toEqual(['PPV']);
+
+    ppv = [ppvOnly];
+    await api.loadMatches();
+    expect(state.missingProviders).toEqual([]);
+  });
+
+  it('should show the matches of PPV while StreamFree is down, and say that StreamFree is missing', async () => {
+    strmfree = 502;
+    await api.loadMatches();
+    expect(listed()).toEqual(['ppv:32685', 'ppv:34104']);
+    expect(state.missingProviders).toEqual(['StreamFree']);
+  });
+
+  it('should find a StreamFree match by its teams at the other provider while StreamFree is down', async () => {
+    strmfree = 502;
+    const nextWeek = { ...sameGameOnPpv, id: '32999', date: NOW + 7 * 24 * 60 * MINUTE, sources: [{ ...sameGameOnPpv.sources[0], id: '32999' }] };
+    ppv = [nextWeek, sameGameOnPpv, ppvOnly];
+    await api.loadMatches();
+    expect(api.getMatchById('chicago-bears-vs-detroit-lions')?.id).toBe('ppv:32685');
+    // Not on PPV, and not the name of two teams.
+    expect(api.getMatchById('sinner-vs-alcaraz')).toBeUndefined();
+    expect(api.getMatchById('wwe-nxt')).toBeUndefined();
+  });
+
+  it('should not wait long for one provider before showing the other’s matches, and add the rest later', async () => {
+    fakeEveryTimer();
+    let answer = () => {};
+    const slow = new Promise<void>(resolve => { answer = resolve; });
+    const quick = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input) === '/api/strmfree/matches') await slow;
+      return quick(input, init);
+    });
+    const onLateMatches = vi.fn();
+    api.whenLateMatchesArrive(onLateMatches);
+
+    const first = api.loadMatches();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(state.matchesLoadedAt).toBe(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await first;
+    expect(listed()).toEqual(['ppv:32685', 'ppv:34104']);
+    // Slow is not down.
+    expect(state.missingProviders).toEqual([]);
+    expect(api.isMoreToCome()).toBe(true);
+    expect(onLateMatches).not.toHaveBeenCalled();
+
+    answer();
+    await api.restOfMatches();
+    expect(listed()).toEqual(['chicago-bears-vs-detroit-lions', 'sinner-vs-alcaraz', 'ppv:34104']);
+    expect(api.isMoreToCome()).toBe(false);
+    expect(onLateMatches).toHaveBeenCalledTimes(1);
+  });
+
+  it('should wait for a slow provider when the other one is down', async () => {
+    fakeEveryTimer();
+    ppv = 502;
+    const quick = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input) === '/api/strmfree/matches') await new Promise(resolve => setTimeout(resolve, 9_000));
+      return quick(input, init);
+    });
+    const first = api.loadMatches();
+    await vi.advanceTimersByTimeAsync(9_000);
+    await expect(first).resolves.toHaveLength(2);
+  });
+
+  it('should keep the matches a provider had before it went down, but only for a while', async () => {
+    await api.loadMatches();
+    ppv = 502;
+    // The app asks every minute, which must not keep an old list alive.
+    for (const minutes of [1, 5, 9]) {
+      vi.setSystemTime(NOW + minutes * MINUTE);
+      await api.loadMatches();
+      expect(listed()).toEqual(['chicago-bears-vs-detroit-lions', 'sinner-vs-alcaraz', 'ppv:34104']);
+      expect(api.getMatchById('ppv:32685')?.id).toBe('chicago-bears-vs-detroit-lions');
+    }
+    vi.setSystemTime(NOW + 11 * MINUTE);
+    await api.loadMatches();
+    expect(listed()).toEqual(['chicago-bears-vs-detroit-lions', 'sinner-vs-alcaraz']);
+    expect(api.getMatchById('ppv:34104')).toBeUndefined();
+  });
+
+  it('should reject when both providers are down, and leave the list as it was', async () => {
+    const before = await api.loadMatches();
+    strmfree = 502;
+    ppv = 502;
+    vi.setSystemTime(NOW + MINUTE);
+    await expect(api.loadMatches()).rejects.toThrow();
+    // Neither is missing from it: the list is only old.
+    expect(state.missingProviders).toEqual([]);
+    expect(state.allMatches).toBe(before);
+    expect(state.matchesLoadedAt).toBe(NOW);
+    expect(api.getMatchById('ppv:34104')).toBeDefined();
+  });
+
+  it('should try again after an outage', async () => {
+    strmfree = 502;
+    ppv = 502;
+    await expect(api.loadMatches()).rejects.toThrow();
+    strmfree = [game];
+    await expect(api.loadMatches()).resolves.toHaveLength(1);
+  });
+});

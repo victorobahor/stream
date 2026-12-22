@@ -1,52 +1,62 @@
 import type { APIMatch } from '../types';
 import { state } from '../state';
-import {
-  el,
-  filterMatchesWithSources,
-  filterMatchesBySearch,
-  filterMatchesBySport,
-  filterMatchesByCategory,
-  sortMatchesForDisplay,
-} from '../helpers';
-import { formatSportLabel, getSportEmoji, isMatchLive } from '../format';
-import { renderSportChips, ALL_SPORTS } from '../chips';
-import { loadMatchStreamsIntoActiveSlot } from './slots';
-
-// ── Sidebar search ──
+import { h } from '../dom';
+import { el } from '../helpers';
+import { matchTitle } from '../format';
+import { renderSportChips } from '../chips';
+import { announce } from '../toast';
+import { currentView } from '../views';
+import { renderMatchGroups, rowMeta } from './matchList';
+import { loadMatchIntoTargetSlot } from './slots';
 
 export function handleMultiviewSearch(query: string): void {
-  state.multiviewSearchQuery = query.toLowerCase().trim();
-  applyMultiviewSidebarFilters();
+  state.multiviewSearchQuery = query.trim();
+  announce(applyMultiviewSidebarFilters());
 }
 
-function isMultiviewVisible(): boolean {
-  const view = document.getElementById('multiview-view');
-  return !!view && !view.classList.contains('hidden');
+function renderRow(match: APIMatch, now: number): HTMLLIElement {
+  const title = matchTitle(match);
+  return h('li', { class: 'sidebar-match-card', draggable: 'true', 'data-id': match.id },
+    h('span', { class: 'mv-card-info' }, h('span', { class: 'mv-card-title' }, title), rowMeta(match, now)),
+    h('button', { type: 'button', class: 'btn', 'aria-label': `Load stream: ${title}` }, 'Load stream'));
 }
 
-export function applyMultiviewSidebarFilters(): void {
-  // Rebuilding a list nobody can see is pure waste; `renderMultiviewSidebar`
-  // re-runs this when the view is opened.
-  if (!isMultiviewVisible()) return;
+let eventsBound = false;
 
-  let matches = filterMatchesWithSources(state.allMatches);
-  matches = filterMatchesByCategory(
-    matches,
-    state.multiviewSportFilter === '24-7' ? 'all' : state.currentCategory,
-  );
+function bindEvents(container: HTMLElement): void {
+  if (eventsBound) return;
+  eventsBound = true;
+  const cardOf = (e: Event) => (e.target as Element).closest<HTMLElement>('.sidebar-match-card');
 
-  if (state.multiviewSearchQuery) {
-    matches = filterMatchesBySearch(matches, state.multiviewSearchQuery);
-  }
-
-  if (state.multiviewSportFilter !== ALL_SPORTS) {
-    matches = filterMatchesBySport(matches, state.multiviewSportFilter);
-  }
-
-  renderMultiviewSidebarList(sortMatchesForDisplay(matches));
+  container.addEventListener('click', e => {
+    if (!(e.target as Element).closest('button')) return;
+    const id = cardOf(e)?.dataset.id;
+    if (id) loadMatchIntoTargetSlot(id);
+  });
+  container.addEventListener('dragstart', e => {
+    const id = cardOf(e)?.dataset.id;
+    if (!id || !e.dataTransfer) return;
+    e.dataTransfer.setData('text/plain', id);
+    e.dataTransfer.effectAllowed = 'copy';
+    // Any screen can take it, so every screen shows it.
+    document.body.classList.add('mv-dragging');
+  });
+  container.addEventListener('dragend', () => {
+    document.body.classList.remove('mv-dragging');
+    // Catch up with whatever arrived meanwhile.
+    applyMultiviewSidebarFilters();
+  });
 }
 
-// ── Render sidebar ──
+function applyMultiviewSidebarFilters(): string {
+  const container = el('multiview-match-list');
+  // `renderMultiviewSidebar` draws the list when the view is opened.
+  if (!container || currentView() !== 'multiview') return '';
+  // The end of a drag is reported to the row it began on, so that row has to stay.
+  if (document.body.classList.contains('mv-dragging')) return '';
+  bindEvents(container);
+  return renderMatchGroups(container, state.multiviewSearchQuery, state.multiviewSportFilter, renderRow);
+}
 
 export function renderMultiviewSidebar(): void {
   renderSportChips(el('multiview-sports-filter'), {
@@ -55,125 +65,8 @@ export function renderMultiviewSidebar(): void {
     activeId: state.multiviewSportFilter,
     onSelect: id => {
       state.multiviewSportFilter = id;
-      applyMultiviewSidebarFilters();
+      announce(applyMultiviewSidebarFilters());
     },
   });
-
   applyMultiviewSidebarFilters();
-}
-
-/** Keep the sidebar list light — same window as the home grid. */
-export const SIDEBAR_RENDER_LIMIT = 48;
-
-export function renderMultiviewSidebarList(matches: APIMatch[]): void {
-  const container = el('multiview-match-list');
-  if (!container) return;
-
-  if (matches.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'sidebar-empty';
-    empty.textContent = 'No matches found';
-    container.replaceChildren(empty);
-    return;
-  }
-
-  const visible = matches.slice(0, SIDEBAR_RENDER_LIMIT);
-  const fragment = document.createDocumentFragment();
-
-  if (matches.length > SIDEBAR_RENDER_LIMIT) {
-    const note = document.createElement('p');
-    note.className = 'sidebar-empty';
-    note.textContent = `Showing ${visible.length} of ${matches.length} — refine search to narrow.`;
-    fragment.appendChild(note);
-  }
-
-  visible.forEach(match => {
-    const live = isMatchLive(match);
-    const title =
-      match.title || (match.teams ? `${match.teams.home?.name ?? ''} vs ${match.teams.away?.name ?? ''}` : 'Match');
-    const sportEmoji = getSportEmoji(match.category);
-
-    const card = document.createElement('div');
-    card.className = 'sidebar-match-card';
-    card.draggable = true;
-    card.dataset.id = match.id;
-
-    const meta = document.createElement('div');
-    meta.className = 'mv-card-meta';
-
-    const sportSpan = document.createElement('span');
-    sportSpan.className = 'mv-card-sport';
-    sportSpan.textContent = `${sportEmoji} ${formatSportLabel(match.category || '')}`;
-    meta.appendChild(sportSpan);
-
-    if (live) {
-      const liveSpan = document.createElement('span');
-      liveSpan.className = 'mv-card-live';
-      const dot = document.createElement('span');
-      dot.className = 'live-dot';
-      liveSpan.append(dot, ' LIVE');
-      meta.appendChild(liveSpan);
-    }
-
-    const teams = document.createElement('div');
-    teams.className = 'mv-card-teams';
-    teams.textContent = title;
-
-    const streams = document.createElement('div');
-    streams.className = 'sidebar-match-streams';
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'mv-stream-mini-btn';
-    btn.textContent = 'Load Stream';
-    btn.setAttribute('aria-label', `Load Stream: ${title}`);
-    streams.appendChild(btn);
-
-    card.append(meta, teams, streams);
-    fragment.appendChild(card);
-  });
-
-  container.replaceChildren(fragment);
-
-  if (!container.dataset.eventsBound) {
-    container.dataset.eventsBound = 'true';
-
-    const activate = (card: HTMLElement) => {
-      if (card.dataset.id) loadMatchStreamsIntoActiveSlot(card.dataset.id);
-    };
-
-    container.addEventListener('click', e => {
-      const card = (e.target as HTMLElement).closest<HTMLElement>('.sidebar-match-card');
-      if (card) activate(card);
-    });
-
-    container.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      if ((e.target as HTMLElement).closest('button, a')) return;
-      const card = (e.target as HTMLElement).closest<HTMLElement>('.sidebar-match-card');
-      if (!card) return;
-      e.preventDefault();
-      activate(card);
-    });
-
-    container.addEventListener('dragstart', e => {
-      const card = (e.target as HTMLElement).closest<HTMLElement>('.sidebar-match-card');
-      const de = e as DragEvent;
-      if (!card?.dataset.id || !de.dataTransfer) return;
-      de.dataTransfer.setData('text/plain', card.dataset.id);
-      card.classList.add('dragging');
-      document.querySelectorAll('.mv-slot').forEach(s => s.classList.add('active-target'));
-    });
-
-    container.addEventListener('dragend', e => {
-      const card = (e.target as HTMLElement).closest<HTMLElement>('.sidebar-match-card');
-      if (!card) return;
-      card.classList.remove('dragging');
-      // Restore the real active-slot highlight rather than clearing all of them.
-      const activeSelector = `.mv-slot[data-index="${state.multiviewActiveSlot}"]`;
-      document.querySelectorAll('.mv-slot').forEach(s => {
-        s.classList.toggle('active-target', s.matches(activeSelector));
-      });
-    });
-  }
 }

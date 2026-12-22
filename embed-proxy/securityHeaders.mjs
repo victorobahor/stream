@@ -1,7 +1,7 @@
 /** CSP + security headers for the SPA shell. */
 
 export const APP_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'none'; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' https: data:; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'none'; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'self'";
 
 const STATIC_EXTENSIONS = new Set([
   '.svg',
@@ -10,11 +10,13 @@ const STATIC_EXTENSIONS = new Set([
   '.jpg',
   '.jpeg',
   '.webp',
+  '.avif',
   '.woff',
   '.woff2',
   '.js',
   '.css',
   '.json',
+  '.webmanifest',
   '.map',
   '.txt',
   '.xml',

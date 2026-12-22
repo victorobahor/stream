@@ -30,6 +30,8 @@ describe('securityHeaders', () => {
   it('should detect static asset paths', () => {
     expect(isStaticAssetPath('/favicon.svg')).toBe(true);
     expect(isStaticAssetPath('/assets/index-abc.js')).toBe(true);
+    expect(isStaticAssetPath('/manifest.webmanifest')).toBe(true);
+    expect(isStaticAssetPath('/photo.avif')).toBe(true);
     expect(isStaticAssetPath('/player')).toBe(false);
   });
 });

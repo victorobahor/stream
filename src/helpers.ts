@@ -1,7 +1,6 @@
 import type { APIMatch } from './types';
 import { LOG_LEVEL } from './state';
-import { isEPLMatch, isMatchFinished, isMatchLive } from './format';
-import { stopNativePlayback } from './mediaStop';
+import { DAY_MS, daysFromToday, formatSportLabel, isEPLMatch, isInLiveWindow, isMatchFinished, isMatchLive } from './format';
 
 export function el(id: string): HTMLElement | null {
   return document.getElementById(id);
@@ -32,16 +31,6 @@ export function sanitizeUrl(url: unknown): string {
   }
 }
 
-/**
- * Sanitize a URL for use inside a CSS `url('…')` literal. Quotes and
- * backslashes are stripped so the value cannot break out of the literal.
- */
-export function cssUrl(url: unknown): string {
-  const safe = sanitizeUrl(url);
-  if (!safe || safe === 'about:blank') return '';
-  return safe.replace(/['"\\()]/g, '');
-}
-
 export function log(level: string, ...args: unknown[]): void {
   const levels: Record<string, number> = { debug: 0, warn: 1, error: 2, none: 9 };
   if ((levels[level] || 0) >= (levels[LOG_LEVEL] || 0)) {
@@ -70,13 +59,32 @@ export function setHostImage(img: HTMLImageElement, url: string, onExhausted?: (
 
 // ── Match filtering / sorting ──
 
+/** Letters that are not a plain letter plus an accent, so they need spelling out. */
+const PLAIN_LETTERS: Record<string, string> = {
+  ø: 'o', ł: 'l', đ: 'd', ð: 'd', ħ: 'h', ı: 'i', ß: 'ss', æ: 'ae', œ: 'oe', þ: 'th',
+};
+
+/** Lower case without accents, so "Atletico" finds "Atlético" and "Bodo" finds "Bodø". */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[øłđðħıßæœþ]/g, letter => PLAIN_LETTERS[letter]);
+}
+
+/** Words people type between two teams; they never need to match. */
+const JOINERS = new Set(['v', 'vs', 'vs.', 'at', '@', '-']);
+
+/** True when every word of `query` appears in the teams, title, league or sport. */
 export function matchTextIncludes(match: APIMatch, query: string): boolean {
-  // Early returns short-circuit the remaining lowercase conversions.
-  if ((match.title || '').toLowerCase().includes(query)) return true;
-  if ((match.teams?.home?.name || '').toLowerCase().includes(query)) return true;
-  if ((match.teams?.away?.name || '').toLowerCase().includes(query)) return true;
-  if ((match.category || '').toLowerCase().includes(query)) return true;
-  return false;
+  const words = fold(query).split(/\s+/).filter(word => word && !JOINERS.has(word));
+  const text = fold([
+    match.title,
+    match.teams?.home?.name,
+    match.teams?.away?.name,
+    match.league,
+    match.category,
+    formatSportLabel(match.category),
+  ].filter(Boolean).join(' '));
+  return words.every(word => text.includes(word));
 }
 
 export function filterMatchesBySport(matches: APIMatch[], sportFilter: string): APIMatch[] {
@@ -92,40 +100,21 @@ export function filterMatchesBySearch(matches: APIMatch[], searchQuery: string):
   return matches.filter(m => matchTextIncludes(m, searchQuery));
 }
 
-export function filterMatchesWithSources(matches: APIMatch[]): APIMatch[] {
-  return matches.filter(m => m.sources && m.sources.length > 0);
-}
-
-/**
- * Refine the merged catalog by UI category. Load-time endpoints already narrow
- * the slate; this keeps Live/Today/Popular correct when PPV + StreamFree
- * rows are combined.
- *
- * Live: prefer `liveMatchIds` (Streamed live slate, including long events) and
- * only date-gate PPV-only cards that were never on that slate.
- */
+/** Narrow the merged catalog to what one tab shows. */
 export function filterMatchesByCategory(
   matches: APIMatch[],
   category: string,
+  now: number = Date.now(),
 ): APIMatch[] {
-  if (category === 'live') {
-    return matches.filter(m => {
-      if (m.status === 'offline') return false;
-      // Streamed / merged cards from the live fetch — keep even if kickoff is
-      // outside the 3h badge window (e.g. motorsport endurance).
-      if (!String(m.id).startsWith('ppv:')) return true;
-      return isMatchLive(m) || m.status === 'inprogress';
-    });
-  }
+  if (category === 'live') return matches.filter(m => isMatchLive(m, now));
   if (category === 'today') {
-    const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-    return matches.filter(m => m.date && m.date >= startOfDay && m.date < endOfDay);
+    // A match that began last night and is still on belongs to today too. Channels
+    // are also "still on", but their date is long past or missing.
+    const sinceLastNight = (m: APIMatch) =>
+      now - m.date < DAY_MS && (isMatchLive(m, now) || isInLiveWindow(m.date, now));
+    return matches.filter(m => m.date && (daysFromToday(m.date, now) === 0 || sinceLastNight(m)));
   }
-  if (category === 'popular') {
-    return matches.filter(m => m.popular);
-  }
+  if (category === 'popular') return matches.filter(m => m.popular);
   return matches;
 }
 
@@ -175,38 +164,6 @@ export function debounce<A extends unknown[]>(
   };
 }
 
-// ── List delegation ──
-
-/**
- * Bind click + Enter/Space activation for `selector` items to their container,
- * once. The listener lives on the container, so re-rendering the list does not
- * need to rebind anything.
- */
-export function bindListDelegation(
-  container: HTMLElement,
-  selector: string,
-  onActivate: (item: HTMLElement) => void
-): void {
-  if (container.dataset.eventsBound) return;
-  container.dataset.eventsBound = 'true';
-
-  container.addEventListener('click', e => {
-    const item = (e.target as HTMLElement).closest<HTMLElement>(selector);
-    if (item) onActivate(item);
-  });
-
-  container.addEventListener('keydown', e => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    const target = e.target as HTMLElement;
-    // Native buttons/links already synthesize click on Enter/Space.
-    if (target.closest('button, a')) return;
-    const item = target.closest<HTMLElement>(selector);
-    if (!item) return;
-    e.preventDefault(); // Space would otherwise scroll the page
-    onActivate(item);
-  });
-}
-
 // ── Embeds ──
 
 /**
@@ -232,21 +189,4 @@ export function isAllowedEmbedHost(embedUrl: string): boolean {
   } catch {
     return false;
   }
-}
-
-export function clearEmbed(iframe: HTMLIFrameElement): void {
-  iframe.onload = null;
-  iframe.removeAttribute('srcdoc');
-  // Navigating to about:blank is what actually stops playback; removing the
-  // src attribute leaves the current document running.
-  iframe.setAttribute('src', 'about:blank');
-}
-
-export function stopAllIframes(): void {
-  stopNativePlayback();
-  const mainIframe = document.getElementById('stream-iframe') as HTMLIFrameElement | null;
-  if (mainIframe) clearEmbed(mainIframe);
-  document.querySelectorAll<HTMLIFrameElement>('.mv-iframe').forEach(iframe => {
-    clearEmbed(iframe);
-  });
 }

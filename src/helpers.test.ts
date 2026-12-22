@@ -1,19 +1,20 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import {
   sanitizeUrl,
-  cssUrl,
   matchTextIncludes,
   filterMatchesBySport,
   filterMatchesByCategory,
   debounce,
-  filterMatchesWithSources,
   filterMatchesBySearch,
   sortMatchesForDisplay,
-  clearEmbed,
   isAllowedEmbedHost,
 } from './helpers';
 import { state } from './state';
 import type { APIMatch } from './types';
+
+const HOUR = 3_600_000;
+/** Tuesday evening on the reader's own clock, whatever zone the tests run in. */
+const NOW = new Date(2026, 11, 22, 18, 0).getTime();
 
 describe('sanitizeUrl', () => {
   it('should allow https URLs', () => {
@@ -54,42 +55,6 @@ describe('sanitizeUrl', () => {
   });
 });
 
-describe('cssUrl', () => {
-  it('should strip quotes, backslashes and parentheses so it cannot break out of url()', () => {
-    const escaped = cssUrl("https://example.com/a'); background: red; x: url(\"b\\");
-    expect(escaped).not.toMatch(/['"\\()]/);
-    expect(escaped).toBe('https://example.com/a; background: red; x: urlb');
-  });
-
-  it('should pass a plain URL through unchanged', () => {
-    expect(cssUrl('https://example.com/poster.webp')).toBe('https://example.com/poster.webp');
-  });
-
-  it('should return an empty string for blocked and missing URLs', () => {
-    expect(cssUrl('javascript:alert(1)')).toBe('');
-    expect(cssUrl(null)).toBe('');
-    expect(cssUrl('')).toBe('');
-  });
-});
-
-// Minimal stand-in: these tests run without a DOM, and all we care about is
-// which attributes end up set on the element.
-function fakeIframe() {
-  const attrs = new Map<string, string>();
-  return {
-    onload: (() => undefined) as (() => void) | null,
-    setAttribute(name: string, value: string) {
-      attrs.set(name, value);
-    },
-    removeAttribute(name: string) {
-      attrs.delete(name);
-    },
-    getAttribute(name: string) {
-      return attrs.get(name) ?? null;
-    },
-  };
-}
-
 describe('isAllowedEmbedHost', () => {
   it('should accept provider embeds the native proxy can resolve', () => {
     expect(isAllowedEmbedHost('https://strmfree.st/embed/racing/skyf11080p')).toBe(true);
@@ -103,18 +68,6 @@ describe('isAllowedEmbedHost', () => {
     expect(isAllowedEmbedHost('http://strmfree.st/embed/racing/x')).toBe(false);
     expect(isAllowedEmbedHost('https://evil.example/embed/x/1')).toBe(false);
     expect(isAllowedEmbedHost('javascript:alert(1)')).toBe(false);
-  });
-});
-
-describe('clearEmbed', () => {
-  it('should navigate to about:blank and drop the load handler', () => {
-    const iframe = fakeIframe();
-    iframe.setAttribute('src', 'https://embed.st/embed/admin/ppv-test/1');
-    clearEmbed(iframe as unknown as HTMLIFrameElement);
-
-    // Removing the src attribute would leave the document — and its audio — running.
-    expect(iframe.getAttribute('src')).toBe('about:blank');
-    expect(iframe.onload).toBeNull();
   });
 });
 
@@ -159,14 +112,23 @@ describe('filterMatchesBySearch', () => {
   it('should return empty array when no matches found', () => {
     expect(filterMatchesBySearch(matches, 'liverpool')).toEqual([]);
   });
+
+  it('should need every word, not just one of them', () => {
+    expect(filterMatchesBySearch(matches, 'arsenal bulls')).toEqual([]);
+  });
 });
 
 describe('matchTextIncludes', () => {
+  afterEach(() => {
+    state.sports = [];
+  });
+
   const match: APIMatch = {
     id: '1',
     title: 'Arsenal vs Chelsea',
     category: 'football',
-    date: Date.now(),
+    league: 'Premier League',
+    date: NOW,
     popular: false,
     sources: [],
     teams: {
@@ -180,19 +142,59 @@ describe('matchTextIncludes', () => {
   });
 
   it('should match home team name', () => {
-    expect(matchTextIncludes(match, 'arsenal')).toBe(true);
+    expect(matchTextIncludes({ ...match, title: 'London derby' }, 'arsenal')).toBe(true);
   });
 
   it('should match away team name', () => {
-    expect(matchTextIncludes(match, 'chelsea')).toBe(true);
+    expect(matchTextIncludes({ ...match, title: 'London derby' }, 'chelsea')).toBe(true);
   });
 
   it('should match category', () => {
     expect(matchTextIncludes(match, 'football')).toBe(true);
   });
 
-  it('should be case insensitive when query is lowercase', () => {
-    expect(matchTextIncludes(match, 'arsenal')).toBe(true);
+  it('should match league', () => {
+    expect(matchTextIncludes(match, 'premier league')).toBe(true);
+  });
+
+  it('should match the sport by the name on screen as well as its id', () => {
+    state.sports = [{ id: 'hockey', name: 'Ice Hockey' }];
+    const hockey = { ...match, category: 'hockey' };
+    expect(matchTextIncludes(hockey, 'hockey')).toBe(true);
+    expect(matchTextIncludes(hockey, 'ice hockey')).toBe(true);
+    expect(matchTextIncludes({ ...match, category: '24-7' }, '24/7')).toBe(true);
+  });
+
+  it('should ignore case', () => {
+    expect(matchTextIncludes(match, 'ARSENAL')).toBe(true);
+    expect(matchTextIncludes({ ...match, title: 'ARSENAL VS CHELSEA', teams: undefined }, 'arsenal')).toBe(true);
+  });
+
+  it('should ignore accents in the query and in the match', () => {
+    const atletico = { ...match, title: 'Atlético Madrid vs Alavés', teams: undefined };
+    expect(matchTextIncludes(atletico, 'atletico')).toBe(true);
+    expect(matchTextIncludes(atletico, 'atlético')).toBe(true);
+    expect(matchTextIncludes({ ...match, title: 'Atletico Madrid vs Alaves', teams: undefined }, 'atlético')).toBe(true);
+  });
+
+  it('should find letters that are more than a plain letter with an accent', () => {
+    const cup = { ...match, title: 'Bodø/Glimt vs Łódź', teams: undefined };
+    for (const query of ['bodo glimt', 'Bodø', 'lodz', 'ŁÓDŹ']) expect(matchTextIncludes(cup, query), query).toBe(true);
+    const league = { ...match, title: 'Preußen Münster vs Næstved', teams: undefined };
+    expect(matchTextIncludes(league, 'preussen naestved')).toBe(true);
+  });
+
+  it('should find the words in any order, and from any part of the match', () => {
+    expect(matchTextIncludes(match, 'chelsea arsenal')).toBe(true);
+    expect(matchTextIncludes(match, 'football premier chel')).toBe(true);
+    expect(matchTextIncludes(match, 'chelsea liverpool')).toBe(false);
+  });
+
+  it('should not mind how the two teams are joined', () => {
+    for (const query of ['arsenal v chelsea', 'Arsenal vs. Chelsea', 'chelsea at arsenal', 'chelsea @ arsenal', 'arsenal - chelsea', '  arsenal   chelsea  ']) {
+      expect(matchTextIncludes(match, query), query).toBe(true);
+    }
+    expect(matchTextIncludes({ ...match, title: 'Chelsea at Arsenal', teams: undefined }, 'arsenal vs chelsea')).toBe(true);
   });
 
   it('should return false for non-matching query', () => {
@@ -269,7 +271,7 @@ describe('filterMatchesBySport', () => {
 });
 
 describe('filterMatchesByCategory', () => {
-  const now = Date.now();
+  const now = NOW;
   const matches: APIMatch[] = [
     {
       id: 'live1',
@@ -277,21 +279,22 @@ describe('filterMatchesByCategory', () => {
       category: 'football',
       date: now - 60_000,
       popular: true,
-      sources: [{ source: 'admin', id: '1' }],
+      sources: [{ source: 'strmfree', id: '1' }],
     },
     {
-      id: 'ppv-motocross',
+      id: 'motocross',
       title: 'Long motorsport',
       category: 'motor-sports',
-      date: now - 5 * 3_600_000,
+      date: now - 5 * HOUR,
       popular: true,
-      sources: [{ source: 'admin', id: '2' }],
+      status: 'inprogress',
+      sources: [{ source: 'strmfree', id: '2' }],
     },
     {
       id: 'ppv:upcoming',
       title: 'SRC only',
       category: 'tennis',
-      date: now + 3_600_000,
+      date: now + HOUR,
       popular: false,
       status: undefined,
       sources: [{ source: 'ppv', id: 'upcoming', category: 'tennis' }],
@@ -307,16 +310,20 @@ describe('filterMatchesByCategory', () => {
     },
   ];
 
-  it('should keep Streamed live-slate matches even outside the 3h window', () => {
-    const result = filterMatchesByCategory(matches, 'live');
-    expect(result.map(m => m.id)).toContain('ppv-motocross');
+  it('should keep a long event on Live for as long as the provider says it is on', () => {
+    const result = filterMatchesByCategory(matches, 'live', now);
+    expect(result.map(m => m.id)).toContain('motocross');
     expect(result.map(m => m.id)).toContain('live1');
+
+    const unconfirmed = matches.map(m => ({ ...m, status: undefined }));
+    expect(filterMatchesByCategory(unconfirmed, 'live', now).map(m => m.id)).not.toContain('motocross');
   });
 
-  it('should date-gate PPV-only live cards', () => {
-    const result = filterMatchesByCategory(matches, 'live');
+  it('should date-gate live cards the provider has not confirmed', () => {
+    const result = filterMatchesByCategory(matches, 'live', now);
     expect(result.map(m => m.id)).not.toContain('ppv:upcoming');
     expect(result.map(m => m.id)).toContain('ppv:live-src');
+    expect(filterMatchesByCategory(matches, 'live', now + HOUR).map(m => m.id)).toContain('ppv:upcoming');
   });
 
   it('should exclude matches the provider verified as offline from live', () => {
@@ -332,16 +339,46 @@ describe('filterMatchesByCategory', () => {
         sources: [{ source: 'strmfree', id: 'wolves-lincoln', category: 'football' }],
       },
     ];
-    expect(filterMatchesByCategory(withOffline, 'live').map(m => m.id)).not.toContain('wolves-lincoln');
+    expect(filterMatchesByCategory(withOffline, 'live', now).map(m => m.id)).not.toContain('wolves-lincoln');
+  });
+
+  it('should show the whole calendar day for today, and nothing beyond it', () => {
+    const at = (id: string, day: number, hour: number, minute: number): APIMatch =>
+      ({ ...matches[2], id, date: new Date(2026, 11, day, hour, minute).getTime() });
+    const slate = [at('yesterday', 21, 23, 59), at('first', 22, 0, 0), at('last', 22, 23, 59), at('tomorrow', 23, 0, 0)];
+    expect(filterMatchesByCategory(slate, 'today', now).map(m => m.id)).toEqual(['first', 'last']);
+  });
+
+  it('should keep a match from late last night in today until it is over', () => {
+    const lateGame = { ...matches[2], id: 'late', date: new Date(2026, 11, 21, 23, 0).getTime() };
+    const at = (hour: number) => new Date(2026, 11, 22, hour, 30).getTime();
+    expect(filterMatchesByCategory([lateGame], 'today', at(0))).toEqual([lateGame]);
+    expect(filterMatchesByCategory([lateGame], 'today', at(2))).toEqual([]);
+  });
+
+  it('should keep a long event from last night in today for as long as the provider says it is on', () => {
+    const began = new Date(2026, 11, 21, 21, 0).getTime();
+    const fightNight = { ...matches[2], id: 'fight-night', date: began, status: 'inprogress' };
+    const at3am = new Date(2026, 11, 22, 3, 0).getTime();
+    expect(filterMatchesByCategory([fightNight], 'today', at3am)).toEqual([fightNight]);
+    expect(filterMatchesByCategory([{ ...fightNight, status: undefined }], 'today', at3am)).toEqual([]);
+    // StreamFree's channels are also "in progress", with a date long past.
+    const channel = { ...fightNight, date: began - 90 * 24 * HOUR };
+    expect(filterMatchesByCategory([channel], 'today', at3am)).toEqual([]);
+  });
+
+  it('should leave channels, which have no date, out of today', () => {
+    const channel = { ...matches[3], id: 'ppv:channel', category: '24-7', date: 0 };
+    expect(filterMatchesByCategory([channel], 'today', now)).toEqual([]);
   });
 
   it('should keep popular-only for popular', () => {
-    const result = filterMatchesByCategory(matches, 'popular');
-    expect(result.map(m => m.id).sort()).toEqual(['live1', 'ppv-motocross', 'ppv:live-src'].sort());
+    const result = filterMatchesByCategory(matches, 'popular', now);
+    expect(result.map(m => m.id).sort()).toEqual(['live1', 'motocross', 'ppv:live-src'].sort());
   });
 
   it('should pass through for all', () => {
-    expect(filterMatchesByCategory(matches, 'all')).toHaveLength(4);
+    expect(filterMatchesByCategory(matches, 'all', now)).toHaveLength(4);
   });
 });
 
@@ -378,31 +415,34 @@ describe('debounce', () => {
 });
 
 describe('sortMatchesForDisplay', () => {
-  const HOUR = 3_600_000;
-
   const build = (id: string, over: Partial<APIMatch> = {}): APIMatch => ({
     id,
     title: `Match ${id}`,
     category: 'football',
-    date: Date.now() + 24 * HOUR,
+    date: NOW + 24 * HOUR,
     popular: false,
     sources: [],
     ...over,
   });
 
-  afterEach(() => {
-    state.liveMatchIds.clear();
+  // The order depends on what is live, so hold the clock still.
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
   });
 
-  it('should put live matches first', () => {
-    const upcoming = build('upcoming');
-    const live = build('live', { date: Date.now() - HOUR });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('should put live matches first, even before popular ones still to come', () => {
+    const upcoming = build('upcoming', { popular: true });
+    const live = build('live', { date: NOW - HOUR });
     expect(sortMatchesForDisplay([upcoming, live]).map(m => m.id)).toEqual(['live', 'upcoming']);
   });
 
   it('should sink games that finished earlier today below upcoming ones, even popular ones', () => {
-    const finished = build('finished', { date: Date.now() - 11 * HOUR, popular: true });
-    const upcoming = build('upcoming', { date: Date.now() + 2 * HOUR });
+    const finished = build('finished', { date: NOW - 11 * HOUR, popular: true });
+    const upcoming = build('upcoming', { date: NOW + 2 * HOUR });
     expect(sortMatchesForDisplay([finished, upcoming]).map(m => m.id)).toEqual(['upcoming', 'finished']);
   });
 
@@ -419,76 +459,14 @@ describe('sortMatchesForDisplay', () => {
   });
 
   it('should fall back to the soonest kickoff', () => {
-    const later = build('later', { date: Date.now() + 48 * HOUR });
-    const sooner = build('sooner', { date: Date.now() + 2 * HOUR });
+    const later = build('later', { date: NOW + 48 * HOUR });
+    const sooner = build('sooner', { date: NOW + 2 * HOUR });
     expect(sortMatchesForDisplay([later, sooner]).map(m => m.id)).toEqual(['sooner', 'later']);
   });
 
   it('should not mutate the input array', () => {
-    const input = [build('b', { date: Date.now() + 48 * HOUR }), build('a', { date: Date.now() + 2 * HOUR })];
+    const input = [build('b', { date: NOW + 48 * HOUR }), build('a', { date: NOW + 2 * HOUR })];
     sortMatchesForDisplay(input);
     expect(input.map(m => m.id)).toEqual(['b', 'a']);
-  });
-});
-
-describe('filterMatchesWithSources', () => {
-  const baseMatch = {
-    id: '1',
-    title: 'Test',
-    category: 'test',
-    date: Date.now(),
-    popular: false,
-  };
-
-  it('should include matches with populated sources', () => {
-    const matches: APIMatch[] = [
-      { ...baseMatch, sources: [{ source: 'src1', id: '1' }] }
-    ];
-    const result = filterMatchesWithSources(matches);
-    expect(result).toHaveLength(1);
-    expect(result[0].sources).toHaveLength(1);
-  });
-
-  it('should exclude matches with empty sources array', () => {
-    const matches: APIMatch[] = [
-      { ...baseMatch, sources: [] }
-    ];
-    const result = filterMatchesWithSources(matches);
-    expect(result).toHaveLength(0);
-  });
-
-  it('should exclude matches with missing sources property', () => {
-    const matches = [
-      { ...baseMatch }
-    ] as unknown as APIMatch[];
-    const result = filterMatchesWithSources(matches);
-    expect(result).toHaveLength(0);
-  });
-
-  it('should exclude matches with undefined sources property', () => {
-    const matches = [
-      { ...baseMatch, sources: undefined }
-    ] as unknown as APIMatch[];
-    const result = filterMatchesWithSources(matches);
-    expect(result).toHaveLength(0);
-  });
-
-  it('should handle an empty input array', () => {
-    const result = filterMatchesWithSources([]);
-    expect(result).toHaveLength(0);
-  });
-
-  it('should return only valid matches from a mixed array', () => {
-    const matches = [
-      { ...baseMatch, id: '1', sources: [{ source: 'src1', id: 's1' }] },
-      { ...baseMatch, id: '2', sources: [] },
-      { ...baseMatch, id: '3', sources: undefined },
-      { ...baseMatch, id: '4', sources: [{ source: 'src2', id: 's2' }] },
-      { ...baseMatch, id: '5' }
-    ] as unknown as APIMatch[];
-    const result = filterMatchesWithSources(matches);
-    expect(result).toHaveLength(2);
-    expect(result[0].id).toBe('1');
-    expect(result[1].id).toBe('4');
   });
 });

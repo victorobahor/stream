@@ -59,7 +59,7 @@ test.describe('StreamZone live smoke', () => {
 
     await page.locator('#sports-bar .sport-chip', { hasText: 'All Sports' }).click();
     const allCards = await waitForHomeReady(page);
-    await expect(page.locator('#match-count')).toHaveText(/\d+\s+results?/i);
+    await expect(page.locator('#match-count')).toHaveText(/\d+\s+(results?|match(es)?)/i);
 
     expect(await allCards.count()).toBeGreaterThan(0);
     await expect(allCards.first()).toBeVisible();

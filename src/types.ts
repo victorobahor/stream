@@ -59,8 +59,11 @@ export type MultiviewLayout = '1x2' | '2x2';
 export type LogLevel = 'debug' | 'warn' | 'error' | 'none';
 
 export interface MultiviewSlot {
-  failedEmbeds?: string[];
+  failedEmbeds: string[];
+  /** Shown instead of the picture. */
   playbackError?: string;
+  /** Put here before the match started, and not played yet: it is tried again every minute. */
+  waiting?: boolean;
   match: APIMatch;
   sourceName: string;
   streamIndex: number;
@@ -72,14 +75,19 @@ export interface MultiviewSlot {
 export interface AppState {
   currentCategory: Category;
   currentSport: string;
+  /** The whole merged catalog; each view narrows it for itself. */
   allMatches: APIMatch[];
+  /** When `allMatches` last came from the server; 0 until the first load. */
+  matchesLoadedAt: number;
+  /** The last attempt to load brought nothing, so `allMatches` is old or empty. */
+  loadFailed: boolean;
+  /** Providers that are not answering, so `allMatches` lacks what they list. */
+  missingProviders: string[];
   sports: Sport[];
   searchQuery: string;
   currentMatch: APIMatch | null;
   selectedStream: Stream | null;
   activeSourceIndex: number;
-  liveMatchIds: Set<string>;
-  refreshInterval: ReturnType<typeof setInterval> | null;
 
   multiviewLayout: MultiviewLayout;
   multiviewSlots: (MultiviewSlot | null)[];
@@ -87,9 +95,6 @@ export interface AppState {
   multiviewSidebarOpen: boolean;
   multiviewSearchQuery: string;
   multiviewSportFilter: string;
-  mvModalActiveSlot: number | null;
-  mvModalSearchQuery: string;
-  mvModalSportFilter: string;
 }
 
 // ── Saved multiview state (from localStorage) ──
