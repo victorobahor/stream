@@ -233,6 +233,7 @@ test('choosing the other provider goes on counting down', async ({ page, api }) 
   // Still trying one stream when the viewer looks at what the other provider has.
   await page.getByRole('button', { name: '1080p' }).click();
   await expect(stage.getByText('Connecting to stream…')).toBeVisible();
+  await expect.poll(() => api.opened).toHaveLength(1);
   await page.getByRole('group', { name: 'Provider' }).getByRole('button', { name: 'PPV' }).click();
   await expect(page.getByRole('button', { name: 'Sky Sports Main Event HD' })).toBeVisible();
   await expect(stage.getByText('Starts in 20 min')).toBeVisible();
